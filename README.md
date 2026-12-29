@@ -20,6 +20,7 @@ Wails 3 · Vue 3 · SQLite · 主机、终端、SFTP、脚本片段
 
 ## 目录
 
+- [界面预览](#界面预览)
 - [特性](#特性)
 - [技术栈](#技术栈)
 - [目录结构](#目录结构)
@@ -28,6 +29,28 @@ Wails 3 · Vue 3 · SQLite · 主机、终端、SFTP、脚本片段
 - [构建](#构建)
 - [说明](#说明)
 - [许可证](#许可证)
+
+## 界面预览
+
+主机
+
+![主机](docs/screenshots/hosts.png)
+
+文件
+
+![文件](docs/screenshots/sftp.png)
+
+脚本片段
+
+![脚本片段](docs/screenshots/snippets.png)
+
+终端与 SFTP 分栏
+
+![终端与 SFTP 分栏](docs/screenshots/terminal-sftp.png)
+
+终端右侧脚本片段
+
+![终端右侧脚本片段](docs/screenshots/terminal-snippets.png)
 
 ## 特性
 
@@ -58,6 +81,7 @@ internal/snippet        脚本片段
 internal/store          SQLite 访问
 internal/window         多窗口、标签、对话框
 frontend/src            Vue 页面、布局与状态
+docs/screenshots        README 界面截图
 scripts/linux-env.sh    Linux 下补齐 wails3 与 GTK 开发环境
 ```
 
@@ -91,13 +115,6 @@ wails3 build
 ```
 
 产物在 `bin/uterm`。`wails3 build` 会先构建前端再嵌入可执行文件。
-
-## 说明
-
-- 本地数据目录：Linux `~/.config/uterm`，macOS `~/Library/Application Support/uterm`，Windows `%AppData%\uterm`。库文件为 `uterm.db`。
-- 主机密码和私钥口令走系统密钥环加密保存，界面不回传明文。
-- SFTP 在线编辑上限 2MB，二进制或非 UTF-8 文件会拒绝打开。
-- 右侧栏 AI Agent 目前只展示对话界面，发送后不会调用模型，也不会向终端写命令。
 
 ## 许可证
 
