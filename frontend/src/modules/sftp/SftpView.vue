@@ -1,0 +1,733 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import { Events } from "@wailsio/runtime";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, File, Folder, RefreshCw, Search, Server } from "@lucide/vue";
+import { useI18n } from "vue-i18n";
+import UiButton from "@/components/UiButton.vue";
+import UiIcon from "@/components/UiIcon.vue";
+import UiInput from "@/components/UiInput.vue";
+import ContextMenu from "@/components/ContextMenu.vue";
+import { sftpApi } from "@/services/api";
+import { confirmDialog, openFileEditor, pickHost, promptDialog } from "@/services/dialog";
+import { useHostsStore } from "@/stores/hosts";
+import { useWindowStore } from "@/stores/window";
+import type { FileEntry } from "@/types/models";
+
+const props = defineProps({
+  hostId: { type: String, default: "" },
+});
+
+const hosts = useHostsStore();
+const win = useWindowStore();
+const showLocalHidden = ref(readHiddenPref("local"));
+const showRemoteHidden = ref(readHiddenPref("remote"));
+const { t } = useI18n();
+const localPath = ref("");
+const remotePath = ref("");
+const localHist = ref<string[]>([]);
+const remoteHist = ref<string[]>([]);
+const localHistIndex = ref(-1);
+const remoteHistIndex = ref(-1);
+const localFilter = ref("");
+const remoteFilter = ref("");
+const localFiles = ref<FileEntry[]>([]);
+const remoteFiles = ref<FileEntry[]>([]);
+const localError = ref("");
+const remoteError = ref("");
+const clientId = ref("");
+const selectedHost = ref("");
+const progress = ref("");
+const menu = ref<any>(null);
+const splitEl = ref<HTMLElement | null>(null);
+const splitRatio = ref(readSplitRatio());
+const splitting = ref(false);
+let stopSplit: (() => void) | null = null;
+let offConnect: (() => void) | null = null;
+let connectSeq = 0;
+
+/** 读取上次保存的左右分栏比例。 */
+function readSplitRatio() {
+  const raw = Number(localStorage.getItem("uterm.sftp.split"));
+  if (!Number.isFinite(raw)) {
+    return 0.5;
+  }
+  return Math.min(0.8, Math.max(0.2, raw));
+}
+
+/** 读取某一侧隐藏文件开关；没有独立记录时回落到旧的统一开关。 */
+function readHiddenPref(side: "local" | "remote") {
+  const specific = localStorage.getItem(`uterm.sftp.show_hidden_${side}`);
+  if (specific !== null) {
+    return specific === "1";
+  }
+  return localStorage.getItem("uterm.sftp.show_hidden") === "1";
+}
+
+/** 开始拖动分栏。 */
+function startSplit(event: PointerEvent) {
+  // 1. 只响应左键，记录拖动态并捕获指针
+  // 2. 按容器宽度换算左右比例，限制在 20%～80%
+  // 3. 松开后写入本地，刷新后保持
+  if (event.button !== 0) {
+    return;
+  }
+  event.preventDefault();
+  stopSplit?.();
+  splitting.value = true;
+  const target = event.currentTarget as HTMLElement;
+  target.setPointerCapture(event.pointerId);
+  const onMove = (moveEvent: PointerEvent) => {
+    const box = splitEl.value?.getBoundingClientRect();
+    if (!box || box.width <= 0) {
+      return;
+    }
+    const next = (moveEvent.clientX - box.left) / box.width;
+    splitRatio.value = Math.min(0.8, Math.max(0.2, next));
+  };
+  const onUp = () => {
+    splitting.value = false;
+    localStorage.setItem("uterm.sftp.split", String(splitRatio.value));
+    target.removeEventListener("pointermove", onMove);
+    target.removeEventListener("pointerup", onUp);
+    target.removeEventListener("pointercancel", onUp);
+    stopSplit = null;
+  };
+  stopSplit = onUp;
+  target.addEventListener("pointermove", onMove);
+  target.addEventListener("pointerup", onUp);
+  target.addEventListener("pointercancel", onUp);
+}
+
+/** 双击分隔条恢复对半分栏。 */
+function resetSplit() {
+  splitRatio.value = 0.5;
+  localStorage.setItem("uterm.sftp.split", "0.5");
+}
+
+const localShown = () =>
+  localFiles.value.filter((item) => item.name.toLowerCase().includes(localFilter.value.toLowerCase()));
+const remoteShown = () =>
+  remoteFiles.value.filter((item) => item.name.toLowerCase().includes(remoteFilter.value.toLowerCase()));
+
+/** 把新路径写入浏览历史，相同路径不重复记账。 */
+function rememberPath(stack: string[], index: number, path: string) {
+  if (!path || stack[index] === path) {
+    return { stack, index };
+  }
+  const next = stack.slice(0, index + 1);
+  next.push(path);
+  return { stack: next, index: next.length - 1 };
+}
+
+async function loadLocal(path?: string, remember = true) {
+  // 1. 解析目标路径并列出目录
+  // 2. 目录不存在或读取失败时清空列表并显示错误，避免静默保留旧内容
+  // 3. 成功后再写入浏览历史
+  const next = path || localPath.value || (await sftpApi.LocalHome());
+  localPath.value = next;
+  try {
+    localFiles.value = ((await sftpApi.ListLocal(localPath.value, showLocalHidden.value)) || []) as FileEntry[];
+    localError.value = "";
+  } catch (err: any) {
+    localFiles.value = [];
+    localError.value = err?.message || t("sftp.pathMissing");
+    return;
+  }
+  if (remember) {
+    const hist = rememberPath(localHist.value, localHistIndex.value, next);
+    localHist.value = hist.stack;
+    localHistIndex.value = hist.index;
+  }
+}
+
+async function goLocal(delta: number) {
+  const next = localHistIndex.value + delta;
+  if (next < 0 || next >= localHist.value.length) {
+    return;
+  }
+  localHistIndex.value = next;
+  await loadLocal(localHist.value[next], false);
+}
+
+async function chooseHost() {
+  const hostId = await pickHost(t("sftp.selectHost"));
+  if (hostId) {
+    await connectHost(hostId);
+  }
+}
+
+async function disconnectRemote() {
+  connectSeq += 1;
+  selectedHost.value = "";
+  remoteFiles.value = [];
+  remoteError.value = "";
+  remotePath.value = "";
+  if (!clientId.value) {
+    return;
+  }
+  const current = clientId.value;
+  clientId.value = "";
+  await sftpApi.CloseRemote(current);
+}
+
+async function connectHost(hostId: string) {
+  // 1. 记下本次连接序号，避免切主机后旧结果回写
+  // 2. 先关掉当前远端连接再打开新主机
+  // 3. 仅当序号仍是最新时写入客户端和目录
+  if (!hostId) {
+    await disconnectRemote();
+    return;
+  }
+  const seq = ++connectSeq;
+  selectedHost.value = hostId;
+  if (clientId.value) {
+    const current = clientId.value;
+    clientId.value = "";
+    await sftpApi.CloseRemote(current);
+  }
+  try {
+    const opened = await sftpApi.OpenRemote(hostId, win.windowId);
+    if (seq !== connectSeq) {
+      await sftpApi.CloseRemote(opened);
+      return;
+    }
+    clientId.value = opened;
+    remotePath.value = await sftpApi.RemoteHome(clientId.value);
+    remoteHist.value = [];
+    remoteHistIndex.value = -1;
+    await loadRemote();
+  } catch (err: any) {
+    if (seq === connectSeq) {
+      win.showToast(err?.message || t("sftp.connectFailed"));
+    }
+  }
+}
+
+async function loadRemote(path?: string, remember = true) {
+  // 1. 未连接时直接返回
+  // 2. 列出远端目录；失败时清空列表并显示错误
+  // 3. 成功后再写入浏览历史
+  if (!clientId.value) {
+    return;
+  }
+  const next = path || remotePath.value;
+  remotePath.value = next;
+  try {
+    remoteFiles.value = ((await sftpApi.ListRemote(clientId.value, remotePath.value, showRemoteHidden.value)) || []) as FileEntry[];
+    remoteError.value = "";
+  } catch (err: any) {
+    remoteFiles.value = [];
+    remoteError.value = err?.message || t("sftp.pathMissing");
+    return;
+  }
+  if (remember) {
+    const hist = rememberPath(remoteHist.value, remoteHistIndex.value, next);
+    remoteHist.value = hist.stack;
+    remoteHistIndex.value = hist.index;
+  }
+}
+
+async function goRemote(delta: number) {
+  const next = remoteHistIndex.value + delta;
+  if (next < 0 || next >= remoteHist.value.length) {
+    return;
+  }
+  remoteHistIndex.value = next;
+  await loadRemote(remoteHist.value[next], false);
+}
+
+function joinPath(base: string, name: string, remote: boolean) {
+  if (remote) {
+    return `${base.replace(/\/$/, "")}/${name}`;
+  }
+  return `${base.replace(/[\\/]$/, "")}/${name}`;
+}
+
+async function openEntry(entry: FileEntry, remote: boolean) {
+  if (entry.is_dir) {
+    if (remote) {
+      await loadRemote(entry.path);
+    } else {
+      await loadLocal(entry.path);
+    }
+    return;
+  }
+  await editEntry(entry, remote);
+}
+
+/** 打开在线编辑窗口。 */
+async function editEntry(entry: FileEntry, remote: boolean) {
+  if (!entry || entry.is_dir) {
+    return;
+  }
+  if (remote && !clientId.value) {
+    return;
+  }
+  await openFileEditor(
+    {
+      remote,
+      client_id: remote ? clientId.value : "",
+      path: entry.path,
+      name: entry.name,
+    },
+    t("sftp.editFile", { name: entry.name }),
+  );
+}
+
+/** 切换本地隐藏文件显示，只刷新本地面板。 */
+async function toggleLocalHidden() {
+  // 1. 翻转本地开关并单独持久化
+  // 2. 只重载本地目录，不影响远端
+  showLocalHidden.value = !showLocalHidden.value;
+  localStorage.setItem("uterm.sftp.show_hidden_local", showLocalHidden.value ? "1" : "0");
+  await loadLocal();
+}
+
+/** 切换远端隐藏文件显示，只刷新远端面板。 */
+async function toggleRemoteHidden() {
+  // 1. 翻转远端开关并单独持久化
+  // 2. 已连接时只重载远端目录
+  showRemoteHidden.value = !showRemoteHidden.value;
+  localStorage.setItem("uterm.sftp.show_hidden_remote", showRemoteHidden.value ? "1" : "0");
+  if (clientId.value) {
+    await loadRemote();
+  }
+}
+
+function openMenu(event: MouseEvent, entry: FileEntry | null, remote: boolean) {
+  menu.value = { x: event.clientX, y: event.clientY, entry, remote };
+}
+
+const menuItems = () => {
+  if (!menu.value?.entry) {
+    return [
+      { id: "refresh", label: t("sftp.refresh") },
+      { id: "mkdir", label: t("sftp.mkdir") },
+    ];
+  }
+  return [
+    ...(menu.value.entry?.is_dir ? [] : [{ id: "edit", label: t("sftp.edit") }]),
+    { id: "copy", label: t("sftp.copyPath") },
+    { id: "rename", label: t("sftp.rename") },
+    { id: "delete", label: t("sftp.delete"), danger: true },
+    { id: "refresh", label: t("sftp.refresh") },
+    { id: "mkdir", label: t("sftp.mkdir") },
+    ...(menu.value.remote ? [{ id: "download", label: t("sftp.download") }] : [{ id: "upload", label: t("sftp.upload") }]),
+  ];
+};
+
+async function onMenu(action: string) {
+  // 1. 取出当前右键目标后关闭菜单
+  // 2. 空白处只处理刷新和新建文件夹
+  // 3. 文件行再处理复制、重命名、删除和传输
+  const current = menu.value;
+  menu.value = null;
+  if (!current) {
+    return;
+  }
+  const { entry, remote } = current;
+  try {
+    if (action === "refresh") {
+      remote ? await loadRemote() : await loadLocal();
+    } else if (action === "mkdir") {
+      const name = await promptDialog(t("sftp.folderName"), t("sftp.mkdir"));
+      if (!name) return;
+      const target = joinPath(remote ? remotePath.value : localPath.value, name, remote);
+      remote ? await sftpApi.MkdirRemote(clientId.value, target) : await sftpApi.MkdirLocal(target);
+      remote ? await loadRemote() : await loadLocal();
+    } else if (!entry) {
+      return;
+    } else if (action === "edit") {
+      await editEntry(entry, remote);
+    } else if (action === "rename") {
+      const name = await promptDialog(t("sftp.newName"), entry.name);
+      if (!name) return;
+      const target = joinPath(remote ? remotePath.value : localPath.value, name, remote);
+      remote ? await sftpApi.RenameRemote(clientId.value, entry.path, target) : await sftpApi.RenameLocal(entry.path, target);
+      remote ? await loadRemote() : await loadLocal();
+    } else if (action === "delete") {
+      if (!(await confirmDialog(t("sftp.delete"), t("sftp.deleteConfirm", { name: entry.name }), true))) return;
+      remote ? await sftpApi.RemoveRemote(clientId.value, entry.path) : await sftpApi.RemoveLocal(entry.path);
+      remote ? await loadRemote() : await loadLocal();
+    } else if (action === "copy") {
+      await navigator.clipboard.writeText(entry.path);
+      win.showToast(t("sftp.copied"));
+    } else if (action === "upload" && !remote && clientId.value) {
+      await sftpApi.Upload(clientId.value, entry.path, joinPath(remotePath.value, entry.name, true));
+      await loadRemote();
+    } else if (action === "download" && remote) {
+      await sftpApi.Download(clientId.value, entry.path, joinPath(localPath.value, entry.name, false));
+      await loadLocal();
+    }
+  } catch (err: any) {
+    win.showToast(err?.message || t("sftp.actionFailed"));
+  }
+}
+
+const offProgress = Events.On("sftp:progress", (ev: any) => {
+  const data = ev?.data || ev || {};
+  progress.value = data.done ? "" : `${data.written || 0} / ${data.total || 0}`;
+});
+
+onMounted(async () => {
+  // 1. 加载主机列表和本地目录
+  // 2. 终端底栏或独立窗口带主机 ID 时自动连接
+  // 3. 独立窗口已打开时监听后续指定主机的连接请求
+  await hosts.load();
+  await loadLocal();
+  const params = new URLSearchParams(window.location.search);
+  const isPanel = params.get("panel") === "sftp";
+  const hostId = String(props.hostId || (isPanel ? params.get("host_id") || "" : ""));
+  if (hostId) {
+    await connectHost(hostId);
+  }
+  if (!isPanel) {
+    return;
+  }
+  offConnect = Events.On("sftp:connect", (ev: any) => {
+    const id = String(eventData(ev) || "");
+    if (id) {
+      void connectHost(id);
+    }
+  });
+});
+
+watch(
+  () => props.hostId,
+  (hostId) => {
+    void connectHost(String(hostId || ""));
+  },
+);
+
+/** 兼容 Wails 事件回调里 data 直接给出或包一层的两种形态。 */
+function eventData(ev: any) {
+  if (ev && typeof ev === "object" && "data" in ev) {
+    return ev.data;
+  }
+  return ev;
+}
+
+onUnmounted(() => {
+  offProgress();
+  offConnect?.();
+  stopSplit?.();
+  connectSeq += 1;
+  if (clientId.value) {
+    sftpApi.CloseRemote(clientId.value);
+  }
+});
+</script>
+
+<template>
+  <div
+    ref="splitEl"
+    class="sftp"
+    :class="{ splitting }"
+    :style="{ gridTemplateColumns: `${splitRatio}fr 1px ${1 - splitRatio}fr` }"
+  >
+    <section class="pane">
+      <header>
+        <strong>{{ t("sftp.local") }}</strong>
+        <UiInput v-model="localFilter" :placeholder="t('sftp.filter')" />
+        <UiButton icon :title="t('sftp.filter')" @click="localFilter = localFilter.trim()">
+          <UiIcon :icon="Search" :size="15" />
+        </UiButton>
+        <div class="tools">
+          <UiButton icon :title="showLocalHidden ? t('sftp.hideHidden') : t('sftp.showHidden')" @click="toggleLocalHidden">
+            <UiIcon :icon="showLocalHidden ? Eye : EyeOff" :size="15" />
+          </UiButton>
+          <UiButton icon :title="t('sftp.refresh')" @click="loadLocal()">
+            <UiIcon :icon="RefreshCw" :size="15" />
+          </UiButton>
+        </div>
+      </header>
+      <div class="nav">
+        <UiButton icon :disabled="localHistIndex <= 0" :title="t('sftp.back')" @click="goLocal(-1)">
+          <UiIcon :icon="ArrowLeft" :size="15" />
+        </UiButton>
+        <UiButton icon :disabled="localHistIndex >= localHist.length - 1" :title="t('sftp.forward')" @click="goLocal(1)">
+          <UiIcon :icon="ArrowRight" :size="15" />
+        </UiButton>
+        <UiInput
+          class="path"
+          :model-value="localPath"
+          @update:model-value="localPath = $event"
+          @keyup.enter="loadLocal(localPath)"
+        />
+      </div>
+      <div v-if="localError" class="list-error">{{ localError }}</div>
+      <div v-else class="list" @contextmenu.prevent="openMenu($event, null, false)">
+        <table>
+          <colgroup>
+            <col class="col-name" />
+            <col class="col-time" />
+            <col class="col-size" />
+            <col class="col-kind" />
+          </colgroup>
+          <thead>
+            <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in localShown()"
+              :key="item.path"
+              @dblclick="openEntry(item, false)"
+              @contextmenu.prevent.stop="openMenu($event, item, false)"
+            >
+              <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
+              <td class="time">{{ item.mod_time || "--" }}</td>
+              <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
+              <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <div
+      class="splitter"
+      role="separator"
+      aria-orientation="vertical"
+      :title="t('sftp.splitHint')"
+      @pointerdown="startSplit"
+      @dblclick="resetSplit"
+    />
+    <section class="pane remote">
+      <header>
+        <strong>{{ t("sftp.remote") }}</strong>
+        <UiInput v-model="remoteFilter" :placeholder="t('sftp.filter')" />
+        <UiButton icon :disabled="!clientId" :title="t('sftp.filter')" @click="remoteFilter = remoteFilter.trim()">
+          <UiIcon :icon="Search" :size="15" />
+        </UiButton>
+        <div class="tools">
+          <UiButton icon :title="showRemoteHidden ? t('sftp.hideHidden') : t('sftp.showHidden')" @click="toggleRemoteHidden">
+            <UiIcon :icon="showRemoteHidden ? Eye : EyeOff" :size="15" />
+          </UiButton>
+          <UiButton icon :title="t('sftp.selectHost')" @click="chooseHost">
+            <UiIcon :icon="Server" :size="15" />
+          </UiButton>
+          <UiButton icon :disabled="!clientId" :title="t('sftp.refresh')" @click="loadRemote()">
+            <UiIcon :icon="RefreshCw" :size="15" />
+          </UiButton>
+        </div>
+      </header>
+      <div v-if="!clientId" class="empty">
+        <p>{{ t("sftp.emptyTitle") }}</p>
+        <p>{{ t("sftp.emptyHint") }}</p>
+        <UiButton variant="primary" icon :title="t('sftp.selectHost')" @click="chooseHost">
+          <UiIcon :icon="Server" :size="16" />
+        </UiButton>
+      </div>
+      <template v-else>
+        <div class="nav">
+          <UiButton icon :disabled="remoteHistIndex <= 0" :title="t('sftp.back')" @click="goRemote(-1)">
+            <UiIcon :icon="ArrowLeft" :size="15" />
+          </UiButton>
+          <UiButton icon :disabled="remoteHistIndex >= remoteHist.length - 1" :title="t('sftp.forward')" @click="goRemote(1)">
+            <UiIcon :icon="ArrowRight" :size="15" />
+          </UiButton>
+          <UiInput
+            class="path"
+            :model-value="remotePath"
+            @update:model-value="remotePath = $event"
+            @keyup.enter="loadRemote(remotePath)"
+          />
+        </div>
+        <div v-if="remoteError" class="list-error">{{ remoteError }}</div>
+        <div v-else class="list" @contextmenu.prevent="openMenu($event, null, true)">
+          <table>
+            <colgroup>
+              <col class="col-name" />
+              <col class="col-time" />
+              <col class="col-size" />
+              <col class="col-kind" />
+            </colgroup>
+            <thead>
+              <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in remoteShown()"
+                :key="item.path"
+                @dblclick="openEntry(item, true)"
+                @contextmenu.prevent.stop="openMenu($event, item, true)"
+              >
+                <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
+                <td class="time">{{ item.mod_time || "--" }}</td>
+                <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
+                <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </section>
+    <div v-if="progress" class="progress">{{ t("sftp.transfer", { progress }) }}</div>
+    <ContextMenu
+      v-if="menu"
+      :x="menu.x"
+      :y="menu.y"
+      :items="menuItems()"
+      @close="menu = null"
+      @select="onMenu"
+    />
+  </div>
+</template>
+
+<style scoped lang="scss">
+.sftp {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  position: relative;
+}
+.sftp.splitting {
+  cursor: col-resize;
+  user-select: none;
+}
+.pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.splitter {
+  width: 1px;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--border);
+  position: relative;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.splitter:hover,
+.sftp.splitting .splitter {
+  background: var(--accent);
+}
+header {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 10px 8px;
+  flex-shrink: 0;
+}
+header :deep(.ui-input) {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  line-height: 30px;
+}
+.nav :deep(.ui-input) {
+  height: 32px;
+  line-height: 30px;
+}
+.tools {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 8px;
+  flex-shrink: 0;
+}
+.path {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.list-error {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  color: var(--danger);
+  text-align: center;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.col-name { width: auto; }
+.col-time { width: 128px; }
+.col-size { width: 64px; }
+.col-kind { width: 68px; }
+thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+th, td {
+  text-align: left;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+tbody tr:hover {
+  background: var(--bg-hover);
+}
+td.name {
+  min-width: 0;
+  overflow: hidden;
+}
+.name-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.name-inner :deep(.ui-icon) {
+  flex-shrink: 0;
+}
+.name-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+td.time,
+td.size,
+td.kind {
+  color: var(--text-muted);
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+.empty p {
+  margin: 0;
+}
+.progress {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+}
+</style>

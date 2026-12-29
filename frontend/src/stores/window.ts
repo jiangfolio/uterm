@@ -1,0 +1,198 @@
+import { defineStore } from "pinia";
+import { terminalApi, windowApi } from "@/services/api";
+import { i18n } from "@/i18n";
+import type { TabItem, WindowState } from "@/types/models";
+
+function newTab(kind: string, title: string, extra: Partial<TabItem> = {}): TabItem {
+  return {
+    id: crypto.randomUUID().replace(/-/g, ""),
+    kind,
+    title,
+    session_id: extra.session_id || "",
+    host_id: extra.host_id || "",
+  };
+}
+
+/** 保证主机标签存在且排在最前。 */
+function ensureHostsTab(tabs: TabItem[]) {
+  const hosts = tabs.find((item) => item.kind === "vaults");
+  const rest = tabs.filter((item) => item.kind !== "vaults");
+  if (hosts) {
+    return [hosts, ...rest];
+  }
+  return [newTab("vaults", i18n.global.t("tab.hosts")), ...rest];
+}
+
+/** 主机标签常驻，不允许关闭。 */
+function isPinnedTab(tab: TabItem | null | undefined) {
+  return tab?.kind === "vaults";
+}
+
+/** 当前窗口的标签状态。 */
+export const useWindowStore = defineStore("window", {
+  state: () => ({
+    windowId: "main",
+    platform: "linux",
+    tabs: [] as TabItem[],
+    activeTabId: "",
+    toast: "",
+    closedSessions: {} as Record<string, boolean>,
+  }),
+  getters: {
+    activeTab(state) {
+      return state.tabs.find((item) => item.id === state.activeTabId) || null;
+    },
+  },
+  actions: {
+    /** 独立面板窗口只需要平台信息。 */
+    async bootstrapPanel() {
+      const params = new URLSearchParams(window.location.search);
+      this.windowId = params.get("window_id") || params.get("dialog_id") || params.get("panel") || "panel";
+      this.platform = await windowApi.Platform();
+    },
+    /** 初始化窗口 ID、平台和标签。 */
+    async bootstrap() {
+      const params = new URLSearchParams(window.location.search);
+      this.windowId = params.get("window_id") || "main";
+      this.platform = await windowApi.Platform();
+      try {
+        const state = (await windowApi.GetState(this.windowId)) as WindowState;
+        this.tabs = (state.tabs || []) as TabItem[];
+        this.activeTabId = state.active_tab_id;
+      } catch {
+        const tab = newTab("vaults", i18n.global.t("tab.hosts"));
+        this.tabs = [tab];
+        this.activeTabId = tab.id;
+      }
+      this.tabs = ensureHostsTab(this.tabs);
+      if (!this.tabs.some((item) => item.id === this.activeTabId)) {
+        this.activeTabId = this.tabs[0].id;
+      }
+      await this.persist();
+    },
+    /** 把当前标签写回后端。 */
+    async persist() {
+      await windowApi.SaveState({
+        window_id: this.windowId,
+        tabs: this.tabs,
+        active_tab_id: this.activeTabId,
+      });
+    },
+    /** 激活指定标签。 */
+    async activate(tabId: string) {
+      this.activeTabId = tabId;
+      await this.persist();
+    },
+    /** 打开或聚焦某类功能标签。 */
+    async openKind(kind: string, title: string) {
+      const existing = this.tabs.find((item) => item.kind === kind && kind !== "terminal");
+      if (existing) {
+        await this.activate(existing.id);
+        return existing;
+      }
+      const tab = newTab(kind, title);
+      this.tabs.push(tab);
+      this.activeTabId = tab.id;
+      await this.persist();
+      return tab;
+    },
+    /** 新增空白标签页。 */
+    async openNewTab() {
+      return this.openKind("newtab", i18n.global.t("tab.newTab"));
+    },
+    /** 打开终端标签。 */
+    async openTerminal(payload: any) {
+      const tab = newTab("terminal", payload.title, {
+        session_id: payload.session_id,
+        host_id: payload.host_id || "",
+      });
+      this.tabs.push(tab);
+      this.activeTabId = tab.id;
+      await this.persist();
+      return tab;
+    },
+    /** 关闭标签，必要时关闭对应会话。主机标签常驻，直接忽略。 */
+    async closeTab(tabId: string, closeSession = true) {
+      const index = this.tabs.findIndex((item) => item.id === tabId);
+      if (index < 0) {
+        return;
+      }
+      const tab = this.tabs[index];
+      if (isPinnedTab(tab)) {
+        return;
+      }
+      if (closeSession && tab.session_id) {
+        await terminalApi.CloseSession(tab.session_id);
+      }
+      this.tabs.splice(index, 1);
+      this.tabs = ensureHostsTab(this.tabs);
+      if (this.activeTabId === tabId) {
+        this.activeTabId = this.tabs[Math.max(0, index - 1)]?.id || this.tabs[0].id;
+      }
+      await this.persist();
+    },
+    /** 关闭除指定标签外的其它标签。 */
+    async closeOtherTabs(tabId: string) {
+      // 1. 确认目标标签存在
+      // 2. 关闭其余会话，主机标签始终保留
+      // 3. 激活保留标签并写回窗口状态
+      const keep = this.tabs.find((item) => item.id === tabId);
+      if (!keep) {
+        return;
+      }
+      const others = this.tabs.filter((item) => item.id !== tabId && !isPinnedTab(item));
+      for (const tab of others) {
+        if (tab.session_id) {
+          await terminalApi.CloseSession(tab.session_id);
+        }
+      }
+      const pinned = this.tabs.find((item) => isPinnedTab(item));
+      this.tabs = ensureHostsTab(isPinnedTab(keep) ? (pinned ? [pinned] : []) : pinned ? [pinned, keep] : [keep]);
+      this.activeTabId = this.tabs.some((item) => item.id === keep.id) ? keep.id : this.tabs[0].id;
+      await this.persist();
+    },
+    /** 关闭当前窗口全部标签，并回到主机页。 */
+    async closeAllTabs() {
+      // 1. 关闭仍存活的会话
+      // 2. 只保留常驻的主机标签
+      // 3. 写回窗口状态
+      for (const tab of this.tabs) {
+        if (tab.session_id) {
+          await terminalApi.CloseSession(tab.session_id);
+        }
+      }
+      this.tabs = ensureHostsTab([]);
+      this.activeTabId = this.tabs[0].id;
+      await this.persist();
+    },
+    showToast(message: string) {
+      this.toast = message;
+      window.setTimeout(() => {
+        if (this.toast === message) {
+          this.toast = "";
+        }
+      }, 2400);
+    },
+    /** 标记会话已断开，供终端页展示重连。 */
+    markSessionClosed(sessionId: string) {
+      if (!sessionId) {
+        return;
+      }
+      this.closedSessions = { ...this.closedSessions, [sessionId]: true };
+    },
+    /** 替换标签绑定的会话 ID，用于断线重连。 */
+    async replaceSession(tabId: string, sessionId: string) {
+      const tab = this.tabs.find((item) => item.id === tabId);
+      if (!tab) {
+        return;
+      }
+      if (tab.session_id) {
+        const next = { ...this.closedSessions };
+        delete next[tab.session_id];
+        this.closedSessions = next;
+      }
+      tab.session_id = sessionId;
+      await this.persist();
+    },
+  },
+});

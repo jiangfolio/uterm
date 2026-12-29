@@ -1,0 +1,34 @@
+# 编辑器与系统
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Wails / Task 本地缓存
+.task/
+.wails/
+build/ios/xcode/wails-path.env
+
+# 构建产物
+bin/
+/uterm
+/uterm.exe
+*.exe
+*.test
+*.out
+
+# 前端依赖与构建结果；生产包由 wails3 build 嵌入 frontend/dist
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/package-lock.json
+*.tsbuildinfo
+*.local
+
+# 日志
+*.log
+npm-debug.log*
+pnpm-debug.log*
