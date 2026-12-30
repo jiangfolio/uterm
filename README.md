@@ -8,9 +8,9 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/jiangbyte/uterm?display_name=tag&sort=semver)](https://github.com/jiangbyte/uterm/releases)
-[![License](https://img.shields.io/github/license/jiangbyte/uterm)](./LICENSE)
-[![Go](https://img.shields.io/github/go-mod/go-version/jiangbyte/uterm)](./go.mod)
+[![Release](https://img.shields.io/github/v/release/jiangfolio/uterm?display_name=tag&sort=semver)](https://github.com/jiangfolio/uterm/releases)
+[![License](https://img.shields.io/github/license/jiangfolio/uterm)](./LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/jiangfolio/uterm)](./go.mod)
 [![Wails](https://img.shields.io/badge/Wails-v3.2.0-DF0000?logo=wails&logoColor=white)](https://wails.io)
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-informational)](#download)
 
@@ -50,7 +50,7 @@ English | [简体中文](./README.zh-CN.md)
 
 ## Download
 
-Prebuilt installers are published on [GitHub Releases](https://github.com/jiangbyte/uterm/releases):
+Prebuilt installers are published on [GitHub Releases](https://github.com/jiangfolio/uterm/releases):
 
 - Linux: `.deb` and `.rpm` for amd64 and arm64
 - Windows: installer for amd64 and arm64

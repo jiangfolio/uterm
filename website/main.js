@@ -1,46 +1,50 @@
 /** 产品官网交互：语言切换、移动导航、截图预览。 */
-const RELEASES_URL = "https://github.com/jiangbyte/uterm/releases";
+const RELEASES_URL = "https://github.com/jiangfolio/uterm/releases";
 const LANGUAGE_STORAGE_KEY = "uterm-website-language";
 
 const copy = {
   en: {
-    title: "UTerm — Desktop SSH Client",
-    description: "UTerm is a desktop SSH terminal and file manager for Linux, macOS, and Windows.",
+    title: "UTerm — Free Desktop SSH Workspace",
+    description:
+      "UTerm is a free, open-source cross-platform desktop SSH workspace for macOS, Windows, and Linux.",
     "nav.features": "Features",
     "nav.security": "Security",
+    "nav.architecture": "Architecture",
     "nav.download": "Download",
     "nav.faq": "FAQ",
     "nav.cta": "Download",
-    langToggle: "中文",
-    langSwitch: "Switch language to Chinese",
+    langSwitch: "Change language",
     menuOpen: "Open menu",
     menuClose: "Close menu",
-    "hero.title": "Desktop SSH Client",
-    "hero.lead": "Hosts, terminal, SFTP, snippets, and an Agent panel in one window.",
-    "hero.cta": "Download UTerm",
+    "hero.title1": "Free Refined Agent",
+    "hero.title2": "Cross-Platform SSH Workspace",
+    "hero.lead":
+      "UTerm is a free open-source desktop SSH workspace for macOS, Windows, and Linux, with a refined interface and Agent support.",
+    "hero.cta": "Download free",
     "hero.secondary": "See features",
-    "features.title": "Built to keep you in the session",
-    "features.lead": "Save a host once, then connect, move files, and run the commands you already trust.",
-    "features.hosts.title": "Connect with one click",
+    "features.title": "Core features",
+    "features.lead":
+      "No subscription, no account. The same clear cross-platform workflow and Agent experience on macOS, Windows, and Linux.",
+    "features.hosts.title": "Host management",
     "features.hosts.body":
-      "Group and search saved hosts, or import them from the local SSH config. Passwords, private keys, and SSH Agent are supported.",
+      "Search saved hosts and import SSH config\nwith key, password, or SSH Agent auth.",
     "features.terminal.title": "Tabbed terminal",
     "features.terminal.body":
-      "SSH and local shells open in tabs, and a session can be detached into its own window. Font family and size stay adjustable.",
-    "features.sftp.title": "SFTP beside the shell",
+      "Tabbed SSH and local shells\nwith detachable windows and font controls.",
+    "features.sftp.title": "SFTP file manager",
     "features.sftp.body":
-      "Dual-pane file transfer with upload, download, and text editing. Transfers are hashed before and after copy.",
-    "features.snippets.title": "Snippets on hand",
+      "Dual-pane transfers with text editing\nand hash checks before and after copy.",
+    "features.snippets.title": "Command snippets",
     "features.snippets.body":
-      "Save frequently used commands, then run them immediately or insert them into the current terminal.",
-    "features.agent.title": "Agent with confirmation",
+      "Save trusted commands and run them now\nor insert them into the terminal.",
+    "features.agent.title": "Agent",
     "features.agent.body":
-      "The right-side panel continues troubleshooting from the current terminal. Commands wait for confirmation before they run.",
-    "features.local.title": "Works without an account",
+      "Powered by a large language model\nwith confirmation before each command.",
+    "features.local.title": "Free cross-platform edition",
     "features.local.body":
-      "Hosts and credentials stay on this machine. Install from GitHub Releases and connect directly over SSH.",
-    "preview.title": "A workspace that stays out of the way",
-    "preview.lead": "Hosts, files, snippets, and the terminal share the same window.",
+      "Free with every feature and no account\non macOS Windows and Linux.",
+    "preview.title": "Workspace preview",
+    "preview.lead": "Hosts, files, snippets, terminal, and an Agent share the same window.",
     "preview.hosts": "Hosts",
     "preview.sftp": "Files",
     "preview.snippets": "Snippets",
@@ -50,11 +54,11 @@ const copy = {
     "preview.agent": "Agent",
     "preview.appearance": "Appearance",
     "preview.agentSettings": "Agent settings",
-    "split.title": "Manage files without leaving the terminal",
+    "split.title": "Integrated file management",
     "split.body":
       "Open SFTP under the session, browse local and remote panes, and keep hidden files independently visible. Snippets can stay in the sidebar while you type.",
     "split.cta": "Get the installer",
-    "security.title": "Local, direct, and confirmable",
+    "security.title": "Local security and direct SSH",
     "security.lead": "UTerm keeps connection data on your machine and asks before Agent commands run.",
     "security.vault.title": "Encrypted local vault",
     "security.vault.body":
@@ -65,59 +69,89 @@ const copy = {
     "security.direct.title": "Direct SSH",
     "security.direct.body":
       "Sessions connect to your servers directly. There is no required proxy, sync service, or sign-in.",
-    "download.title": "Download UTerm",
-    "download.lead": "Installers for Linux, Windows, and macOS are published on GitHub Releases.",
+    "architecture.title": "Technology architecture",
+    "architecture.lead":
+      "Wails 3 bridges desktop and Go, Eino powers Agent, and Vue 3 renders the interface.",
+    "architecture.vue.layer": "Vue 3 interface layer",
+    "architecture.vue.body":
+      "Terminal, SFTP, and Agent panel rendering\nwith one polished visual system.",
+    "architecture.wails.layer": "Wails 3 desktop bridge",
+    "architecture.wails.body":
+      "Native windows, events, and Go bindings\nwith one shared codebase across platforms.",
+    "architecture.eino.layer": "Eino Agent runtime",
+    "architecture.eino.body":
+      "Agent orchestration and model access,\nwith confirmation before commands run.",
+    "download.title": "UTerm installers",
+    "download.lead":
+      "Full features, no trial, no paywall. Installers for Linux, Windows, and macOS are published on GitHub Releases.",
     "download.linux": ".deb and .rpm for amd64 and arm64",
     "download.windows": "Installer for amd64 and arm64",
     "download.macos": "Universal disk image",
     "download.cta": "Open Releases",
     "faq.title": "Frequently asked questions",
     "faq.q1": "Is UTerm free?",
-    "faq.a1": "Yes. UTerm is open source under the GNU GPL v3. Download the installer from GitHub Releases.",
+    "faq.a1":
+      "Yes. UTerm is open source under the GNU GPL v3. All features are available without a trial, subscription, or paid tier.",
     "faq.q2": "Do I need an account?",
     "faq.a2": "No. Hosts, snippets, and credentials stay on the local machine.",
-    "faq.q3": "Which authentication methods are supported?",
-    "faq.a3": "Password, private key, and SSH Agent. The first connection verifies the host fingerprint.",
-    "faq.q4": "Does UTerm include file transfer?",
+    "faq.q3": "Is UTerm cross-platform?",
+    "faq.a3":
+      "Yes. UTerm runs on macOS, Windows, and Linux with the same layout and core workflows; shortcuts follow each system's conventions.",
+    "faq.q4": "Does the Agent run commands automatically?",
     "faq.a4":
-      "Yes. Dual-pane SFTP supports upload, download, text editing, and hash verification around each transfer.",
+      "No. The Agent is powered by a large language model, and every command waits for your confirmation before it runs.",
     "faq.q5": "Which systems are supported?",
-    "faq.a5": "Linux amd64 and arm64, Windows amd64 and arm64, and macOS as a universal disk image.",
-    "footer.copy": "Desktop SSH terminal and file manager. GPL-3.0.",
-    "footer.releases": "GitHub Releases",
+    "faq.a5":
+      "Linux amd64 and arm64, Windows amd64 and arm64, and macOS as a universal disk image.",
+    "footer.copy": "A free, open-source desktop SSH workspace for macOS, Windows, and Linux.",
+    "footer.product": "Product",
+    "footer.links.features": "Core features",
+    "footer.links.preview": "Workspace preview",
+    "footer.links.architecture": "Technology architecture",
+    "footer.links.download": "UTerm installers",
+    "footer.resources": "Resources",
+    "footer.links.source": "Source code",
+    "footer.links.releases": "GitHub Releases",
+    "footer.links.license": "GPL-3.0 license",
+    "footer.links.faq": "FAQ",
+    "footer.platforms": "Platforms",
+    "footer.note": "Free and open source · GPL-3.0",
   },
   zh: {
-    title: "UTerm — 桌面 SSH 客户端",
-    description: "UTerm 是面向 Linux、macOS 和 Windows 的桌面 SSH 终端与文件管理器。",
+    title: "UTerm — 免费桌面 SSH 工作台",
+    description:
+      "UTerm 是一款完全免费的跨平台桌面 SSH 工作台，支持 macOS、Windows 与 Linux。",
     "nav.features": "功能",
     "nav.security": "安全",
+    "nav.architecture": "技术架构",
     "nav.download": "下载",
     "nav.faq": "常见问题",
     "nav.cta": "下载",
-    langToggle: "EN",
-    langSwitch: "切换为英文",
+    langSwitch: "切换语言",
     menuOpen: "打开菜单",
     menuClose: "关闭菜单",
-    "hero.title": "桌面 SSH 客户端",
-    "hero.lead": "主机、终端、SFTP、脚本片段和 Agent 面板，都在同一个窗口里。",
-    "hero.cta": "下载 UTerm",
+    "hero.title1": "免费 好看 Agent",
+    "hero.title2": "跨平台 SSH 工作台",
+    "hero.lead":
+      "UTerm 是一款免费开源的桌面 SSH 工作台，支持 macOS、Windows 与 Linux，界面耐看，Agent 大模型支持。",
+    "hero.cta": "免费下载",
     "hero.secondary": "查看功能",
-    "features.title": "让你一直留在当前会话里",
-    "features.lead": "主机保存一次，之后即可连接、传文件，并运行你已经信任的命令。",
-    "features.hosts.title": "一键连接",
-    "features.hosts.body": "分组、搜索已保存主机，也可从本机 SSH 配置导入。支持密码、私钥和 SSH Agent。",
+    "features.title": "核心功能",
+    "features.lead": "没有订阅、不用账号；macOS、Windows、Linux 共享同一套工作区、操作流程与 Agent 体验。",
+    "features.hosts.title": "主机管理",
+    "features.hosts.body": "分组搜索已保存主机，\n支持 SSH 配置导入与常用认证方式。",
     "features.terminal.title": "多标签终端",
-    "features.terminal.body": "SSH 与本地终端以标签打开，会话也可拆到独立窗口。字号和字体可调整。",
+    "features.terminal.body": "SSH 与本地终端支持多标签，\n也支持独立窗口与字体字号调整。",
     "features.sftp.title": "终端旁的 SFTP",
-    "features.sftp.body": "左右分栏传输，支持上传、下载和文本编辑。拷贝前后都会做哈希校验。",
-    "features.snippets.title": "随时调用脚本片段",
-    "features.snippets.body": "常用命令可保存后立即执行，或仅填入当前终端。",
-    "features.agent.title": "需确认的 Agent",
-    "features.agent.body": "右侧栏可结合当前终端继续排查。命令执行前需要确认。",
-    "features.local.title": "无需账号",
-    "features.local.body": "主机和凭据留在本机。从 GitHub Releases 安装后即可直接通过 SSH 连接。",
-    "preview.title": "不抢戏的工作区",
-    "preview.lead": "主机、文件、脚本片段和终端共用同一个窗口。",
+    "features.sftp.body": "左右分栏传输与文本编辑，\n传输前后均进行哈希校验。",
+    "features.snippets.title": "脚本片段",
+    "features.snippets.body": "常用命令保存后即可调用，\n支持立即执行或仅填入终端。",
+    "features.agent.title": "Agent",
+    "features.agent.body": "右侧 Agent 由大模型提供支持，\n每条命令执行前都会等你确认。",
+    "features.local.title": "免费跨平台版本",
+    "features.local.body": "完整功能永久免费，无需账号；\nmacOS、Windows、Linux 均可使用。",
+    "preview.title": "工作界面预览",
+    "preview.lead": "主机、文件、脚本片段、终端与 Agent 共用同一个窗口。",
     "preview.hosts": "主机",
     "preview.sftp": "文件",
     "preview.snippets": "脚本片段",
@@ -127,10 +161,10 @@ const copy = {
     "preview.agent": "Agent",
     "preview.appearance": "外观",
     "preview.agentSettings": "Agent 设置",
-    "split.title": "不用离开终端就能管文件",
+    "split.title": "一体化文件管理",
     "split.body": "在会话下方打开 SFTP，浏览本地和远程目录，隐藏文件可单独开关。输入时也可把脚本片段留在侧栏。",
     "split.cta": "获取安装包",
-    "security.title": "本地、直连、可确认",
+    "security.title": "本地安全与直连",
     "security.lead": "连接数据留在本机，Agent 命令执行前会先询问。",
     "security.vault.title": "本地加密保险库",
     "security.vault.body": "密码和私钥保存在本机 AES-GCM 保险库中，不依赖云端账号。",
@@ -138,25 +172,44 @@ const copy = {
     "security.fingerprint.body": "首次连接会核对主机指纹。之后若指纹不一致，会按风险拒绝。",
     "security.direct.title": "直接 SSH 连接",
     "security.direct.body": "会话直接连到你的服务器，不需要代理、同步服务或登录。",
-    "download.title": "下载 UTerm",
-    "download.lead": "Linux、Windows 和 macOS 安装包发布在 GitHub Releases。",
+    "architecture.title": "技术架构",
+    "architecture.lead": "Wails 3 负责桌面与 Go 桥接，Eino 负责 Agent，Vue 3 负责界面渲染。",
+    "architecture.vue.layer": "Vue 3 界面层",
+    "architecture.vue.body": "组件化渲染终端、SFTP 与 Agent 面板，\n统一交互细节与界面质感。",
+    "architecture.wails.layer": "Wails 3 桌面桥接",
+    "architecture.wails.body": "原生窗口、事件通信与 Go 后端调用，\n三平台共用一套桌面代码。",
+    "architecture.eino.layer": "Eino Agent 引擎",
+    "architecture.eino.body": "Eino 负责 Agent 编排、工具调用\n与模型接入，命令执行前等待确认。",
+    "download.title": "UTerm 安装包",
+    "download.lead": "完整功能、没有试用期、没有付费墙。Linux、Windows 和 macOS 安装包发布在 GitHub Releases。",
     "download.linux": "amd64 与 arm64 的 .deb、.rpm",
     "download.windows": "amd64 与 arm64 安装包",
     "download.macos": "universal 磁盘镜像",
     "download.cta": "打开 Releases",
     "faq.title": "常见问题",
     "faq.q1": "UTerm 免费吗？",
-    "faq.a1": "免费。UTerm 以 GNU GPL v3 开源，安装包从 GitHub Releases 下载。",
+    "faq.a1": "免费。UTerm 以 GNU GPL v3 开源，所有功能直接可用，没有试用期、订阅或付费版本。",
     "faq.q2": "需要注册账号吗？",
     "faq.a2": "不需要。主机、脚本片段和凭据都保存在本机。",
-    "faq.q3": "支持哪些认证方式？",
-    "faq.a3": "密码、私钥和 SSH Agent。首次连接会核对主机指纹。",
-    "faq.q4": "支持文件传输吗？",
-    "faq.a4": "支持。双栏 SFTP 可上传、下载、编辑文本，并在传输前后校验哈希。",
+    "faq.q3": "UTerm 支持跨平台吗？",
+    "faq.a3": "支持。UTerm 可在 macOS、Windows 与 Linux 上运行，界面布局和核心操作流程相同；各平台快捷键遵循对应系统的习惯。",
+    "faq.q4": "Agent 会直接执行命令吗？",
+    "faq.a4": "不会。Agent 由大模型提供支持，但每条命令执行前都会等你确认。",
     "faq.q5": "支持哪些系统？",
     "faq.a5": "Linux amd64 与 arm64、Windows amd64 与 arm64，以及 macOS universal 磁盘镜像。",
-    "footer.copy": "桌面 SSH 终端与文件管理。GPL-3.0。",
-    "footer.releases": "GitHub Releases",
+    "footer.copy": "面向 macOS、Windows 与 Linux 的免费开源桌面 SSH 工作台。",
+    "footer.product": "产品",
+    "footer.links.features": "核心功能",
+    "footer.links.preview": "工作界面预览",
+    "footer.links.architecture": "技术架构",
+    "footer.links.download": "UTerm 安装包",
+    "footer.resources": "资源",
+    "footer.links.source": "源代码",
+    "footer.links.releases": "GitHub Releases",
+    "footer.links.license": "GPL-3.0 许可证",
+    "footer.links.faq": "常见问题",
+    "footer.platforms": "平台",
+    "footer.note": "免费开源 · GPL-3.0",
   },
 };
 
@@ -187,7 +240,6 @@ const previewAlts = {
 
 let currentLang = "en";
 
-/** 把浏览器语言标签归一化为官网支持的语言。 */
 function normalizeLanguage(language) {
   if (typeof language !== "string") {
     return null;
@@ -202,7 +254,6 @@ function normalizeLanguage(language) {
   return null;
 }
 
-/** 从浏览器按优先级排列的语言中选出首个受支持的选项。 */
 function detectBrowserLanguage() {
   const languages = Array.from(navigator.languages || []);
   if (navigator.language) {
@@ -217,13 +268,10 @@ function detectBrowserLanguage() {
   return "en";
 }
 
-/** 读取显式传入的语言参数，供分享链接或手动指定使用。 */
 function readLanguageFromUrl() {
-  const params = new URLSearchParams(window.location.search);
-  return normalizeLanguage(params.get("lang"));
+  return normalizeLanguage(new URLSearchParams(window.location.search).get("lang"));
 }
 
-/** 读取用户手动切换后保存的语言偏好。 */
 function readStoredLanguage() {
   try {
     return normalizeLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
@@ -232,16 +280,14 @@ function readStoredLanguage() {
   }
 }
 
-/** 保存手动选择，存储不可用时仍允许当前页面切换。 */
 function storeLanguage(language) {
   try {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
   } catch {
-    // 隐私模式或禁用存储时忽略持久化，不影响本次手动切换。
+    // Storage may be unavailable in privacy mode; switching still works for this page.
   }
 }
 
-/** 若当前地址已显式指定语言，手动切换时一并更新，避免刷新后跳回旧值。 */
 function syncLanguageInUrl(language) {
   const url = new URL(window.location.href);
   if (!url.searchParams.has("lang")) {
@@ -251,19 +297,17 @@ function syncLanguageInUrl(language) {
   window.history.replaceState(window.history.state, "", url);
 }
 
-/** 按当前语言刷新页面文案。 */
 function applyLanguage(lang) {
-  // 1. 只接受已提供的语言包，缺省回落到英文
   const pack = copy[lang] || copy.en;
   currentLang = copy[lang] ? lang : "en";
   document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
   document.title = pack.title;
-  const meta = document.querySelector('meta[name="description"]');
-  if (meta) {
-    meta.setAttribute("content", pack.description);
+
+  const description = document.querySelector('meta[name="description"]');
+  if (description) {
+    description.setAttribute("content", pack.description);
   }
 
-  // 2. 把带 data-i18n 的节点替换成对应文案
   document.querySelectorAll("[data-i18n]").forEach((node) => {
     const key = node.getAttribute("data-i18n");
     if (key && pack[key]) {
@@ -271,20 +315,22 @@ function applyLanguage(lang) {
     }
   });
 
-  // 3. 更新语言按钮和菜单按钮的可访问名称
   const langToggle = document.getElementById("lang-toggle");
   if (langToggle) {
-    langToggle.textContent = pack.langToggle;
     langToggle.setAttribute("aria-label", pack.langSwitch);
     langToggle.setAttribute("title", pack.langSwitch);
   }
+  document.querySelectorAll(".lang-option").forEach((option) => {
+    const selected = option.getAttribute("data-lang") === currentLang;
+    option.setAttribute("aria-checked", selected ? "true" : "false");
+  });
+
   const menuToggle = document.getElementById("menu-toggle");
   if (menuToggle) {
     const opened = menuToggle.getAttribute("aria-expanded") === "true";
     menuToggle.setAttribute("aria-label", opened ? pack.menuClose : pack.menuOpen);
   }
 
-  // 4. 同步当前预览图的替代文本
   const activeTab = document.querySelector(".preview-tab.is-active");
   const previewImage = document.getElementById("preview-image");
   if (activeTab && previewImage) {
@@ -293,40 +339,37 @@ function applyLanguage(lang) {
   }
 }
 
-/** 切换截图预览。 */
 function showPreview(shot) {
-  // 1. 没有对应截图键时直接返回
-  if (!shot) {
+  if (!shot || !previewAlts.en[shot]) {
     return;
   }
+
   const previewImage = document.getElementById("preview-image");
   const previewFrame = previewImage && previewImage.closest(".preview-frame");
   if (!previewImage || !previewFrame) {
     return;
   }
 
-  // 2. 先淡出当前图，再换成新截图并淡入
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const applyShot = () => {
     previewImage.src = "./assets/screenshots/" + shot + ".png";
-    previewImage.alt = (previewAlts[currentLang] && previewAlts[currentLang][shot]) || previewImage.alt;
+    previewImage.alt = previewAlts[currentLang][shot] || previewImage.alt;
     previewFrame.classList.remove("is-switching");
   };
+
   if (reduceMotion) {
     applyShot();
   } else {
     previewFrame.classList.add("is-switching");
-    window.setTimeout(applyShot, 180);
+    window.setTimeout(applyShot, 160);
   }
 
-  // 3. 同步标签选中态
   document.querySelectorAll(".preview-tab").forEach((tab) => {
     const selected = tab.getAttribute("data-shot") === shot;
     tab.classList.toggle("is-active", selected);
     tab.setAttribute("aria-selected", selected ? "true" : "false");
   });
 
-  // 4. 小屏横向标签栏较长时，把刚选中的标签滚动到中间
   const previewTabs = document.querySelector(".preview-tabs");
   const selectedTab = document.querySelector(".preview-tab.is-active");
   if (previewTabs && selectedTab && previewTabs.scrollWidth > previewTabs.clientWidth) {
@@ -341,15 +384,12 @@ function showPreview(shot) {
   }
 }
 
-/** 滚动进入视口时按顺序显现区块。 */
 function bindReveal() {
-  // 1. 收集需要渐进显现的节点；没有节点时直接返回
   const nodes = document.querySelectorAll(".reveal");
   if (!nodes.length) {
     return;
   }
 
-  // 2. 首屏内容加载后立即入场，不等待滚动观察，避免产品截图被藏在首屏下方
   const belowFoldNodes = [];
   nodes.forEach((node) => {
     if (node.closest(".hero")) {
@@ -359,13 +399,11 @@ function bindReveal() {
     }
   });
 
-  // 3. 用户要求减少动效时，其余区块也直接显示
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     belowFoldNodes.forEach((node) => node.classList.add("is-visible"));
     return;
   }
 
-  // 4. 下方区块进入视口后再依次显现
   const observer = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
@@ -376,12 +414,12 @@ function bindReveal() {
         observer.unobserve(entry.target);
       });
     },
-    { threshold: 0.16, rootMargin: "0px 0px -8% 0px" }
+    { threshold: 0.14, rootMargin: "0px 0px -7% 0px" }
   );
+
   belowFoldNodes.forEach((node) => observer.observe(node));
 }
 
-/** 更新顶部阅读进度与导航栏滚动状态。 */
 function bindScrollEffects() {
   const header = document.querySelector(".site-header");
   let scheduled = false;
@@ -395,6 +433,7 @@ function bindScrollEffects() {
     }
     scheduled = false;
   };
+
   const scheduleUpdate = () => {
     if (!scheduled) {
       scheduled = true;
@@ -407,98 +446,155 @@ function bindScrollEffects() {
   update();
 }
 
-/** 在支持精细指针的设备上启用首屏光晕与卡片聚光效果。 */
-function bindPointerEffects() {
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  if (reduceMotion || !finePointer) {
+function bindLanguageMenu() {
+  const switcher = document.getElementById("lang-switcher");
+  const toggle = document.getElementById("lang-toggle");
+  const options = document.getElementById("lang-options");
+  if (!switcher || !toggle || !options) {
     return;
   }
 
-  const hero = document.querySelector(".hero");
-  if (hero) {
-    hero.addEventListener("pointermove", (event) => {
-      const rect = hero.getBoundingClientRect();
-      const x = ((event.clientX - rect.left) / rect.width) * 100;
-      const y = ((event.clientY - rect.top) / rect.height) * 100;
-      hero.style.setProperty("--hero-pointer-x", x.toFixed(2) + "%");
-      hero.style.setProperty("--hero-pointer-y", y.toFixed(2) + "%");
+  const optionButtons = Array.from(options.querySelectorAll(".lang-option"));
+  const closeMenu = (restoreFocus = false) => {
+    options.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    if (restoreFocus) {
+      toggle.focus();
+    }
+  };
+  const openMenu = () => {
+    options.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    const selected = optionButtons.find((option) => option.getAttribute("aria-checked") === "true");
+    (selected || optionButtons[0])?.focus();
+  };
+
+  toggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (options.hidden) {
+      openMenu();
+    } else {
+      closeMenu();
+    }
+  });
+
+  toggle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      openMenu();
+    }
+  });
+
+  optionButtons.forEach((option) => {
+    option.addEventListener("click", () => {
+      const language = option.getAttribute("data-lang");
+      if (!language) {
+        return;
+      }
+      storeLanguage(language);
+      syncLanguageInUrl(language);
+      applyLanguage(language);
+      closeMenu(true);
     });
-    hero.addEventListener("pointerleave", () => {
-      hero.style.removeProperty("--hero-pointer-x");
-      hero.style.removeProperty("--hero-pointer-y");
-    });
+  });
+
+  options.addEventListener("keydown", (event) => {
+    const currentIndex = optionButtons.indexOf(document.activeElement);
+    let nextIndex = null;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      nextIndex = (currentIndex + 1) % optionButtons.length;
+    } else if (event.key === "ArrowUp") {
+      nextIndex = (currentIndex - 1 + optionButtons.length) % optionButtons.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = optionButtons.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      optionButtons[nextIndex].focus();
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!options.hidden && !switcher.contains(event.target)) {
+      closeMenu();
+    }
+  });
+}
+
+function bindMenu() {
+  const menuToggle = document.getElementById("menu-toggle");
+  const nav = document.getElementById("site-nav");
+  if (!menuToggle || !nav) {
+    return;
   }
 
-  document.querySelectorAll(".feature-card, .security-grid article, .download-card").forEach((card) => {
-    card.addEventListener("pointermove", (event) => {
-      const rect = card.getBoundingClientRect();
-      const x = ((event.clientX - rect.left) / rect.width) * 100;
-      const y = ((event.clientY - rect.top) / rect.height) * 100;
-      card.style.setProperty("--spot-x", x.toFixed(2) + "%");
-      card.style.setProperty("--spot-y", y.toFixed(2) + "%");
-    });
-    card.addEventListener("pointerleave", () => {
-      card.style.removeProperty("--spot-x");
-      card.style.removeProperty("--spot-y");
+  menuToggle.addEventListener("click", () => {
+    const opened = nav.classList.toggle("is-open");
+    menuToggle.setAttribute("aria-expanded", opened ? "true" : "false");
+    applyLanguage(currentLang);
+  });
+
+  nav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", () => {
+      nav.classList.remove("is-open");
+      menuToggle.setAttribute("aria-expanded", "false");
+      applyLanguage(currentLang);
     });
   });
 }
 
-/** 绑定官网交互。 */
+function bindPreview() {
+  const tabs = Array.from(document.querySelectorAll(".preview-tab"));
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => {
+      showPreview(tab.getAttribute("data-shot"));
+    });
+
+    tab.addEventListener("keydown", (event) => {
+      let nextIndex = null;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        nextIndex = (index + 1) % tabs.length;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        nextIndex = (index - 1 + tabs.length) % tabs.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = tabs.length - 1;
+      }
+      if (nextIndex === null) {
+        return;
+      }
+      event.preventDefault();
+      const nextTab = tabs[nextIndex];
+      nextTab.focus();
+      showPreview(nextTab.getAttribute("data-shot"));
+    });
+  });
+}
+
 function bindPage() {
-  // 1. 校验下载链接都指向 GitHub Releases，避免漏改
-  document.querySelectorAll('a[href*="github.com/jiangbyte/uterm/releases"]').forEach((link) => {
+  document.querySelectorAll('a[href*="github.com/jiangfolio/uterm/releases"]').forEach((link) => {
     link.setAttribute("href", RELEASES_URL);
   });
 
-  // 2. 语言按钮作为自动识别之外的手动覆盖，并记住用户选择
-  const langToggle = document.getElementById("lang-toggle");
-  if (langToggle) {
-    langToggle.addEventListener("click", () => {
-      const nextLang = currentLang === "en" ? "zh" : "en";
-      storeLanguage(nextLang);
-      syncLanguageInUrl(nextLang);
-      applyLanguage(nextLang);
-    });
-  }
-
-  // 3. 未手动指定语言时，跟随浏览器语言偏好的变化
   window.addEventListener("languagechange", () => {
     if (!readStoredLanguage() && !readLanguageFromUrl()) {
       applyLanguage(detectBrowserLanguage());
     }
   });
 
-  // 4. 小屏菜单开关，点导航后收起
-  const menuToggle = document.getElementById("menu-toggle");
-  const nav = document.getElementById("site-nav");
-  if (menuToggle && nav) {
-    menuToggle.addEventListener("click", () => {
-      const opened = nav.classList.toggle("is-open");
-      menuToggle.setAttribute("aria-expanded", opened ? "true" : "false");
-      applyLanguage(currentLang);
-    });
-    nav.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", () => {
-        nav.classList.remove("is-open");
-        menuToggle.setAttribute("aria-expanded", "false");
-        applyLanguage(currentLang);
-      });
-    });
-  }
-
-  // 5. 截图标签切换预览
-  document.querySelectorAll(".preview-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      showPreview(tab.getAttribute("data-shot"));
-    });
-  });
-
-  // 6. 绑定滚动渐进显现、阅读进度与指针光效
+  bindLanguageMenu();
+  bindMenu();
+  bindPreview();
   bindReveal();
   bindScrollEffects();
-  bindPointerEffects();
 }
 
 applyLanguage(readLanguageFromUrl() || readStoredLanguage() || detectBrowserLanguage());
