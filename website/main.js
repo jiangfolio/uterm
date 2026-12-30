@@ -1,5 +1,6 @@
 /** 产品官网交互：语言切换、移动导航、截图预览。 */
 const RELEASES_URL = "https://github.com/jiangbyte/uterm/releases";
+const LANGUAGE_STORAGE_KEY = "uterm-website-language";
 
 const copy = {
   en: {
@@ -11,6 +12,7 @@ const copy = {
     "nav.faq": "FAQ",
     "nav.cta": "Download",
     langToggle: "中文",
+    langSwitch: "Switch language to Chinese",
     menuOpen: "Open menu",
     menuClose: "Close menu",
     "hero.eyebrow": "Linux · macOS · Windows",
@@ -93,7 +95,8 @@ const copy = {
     "nav.download": "下载",
     "nav.faq": "常见问题",
     "nav.cta": "下载",
-    langToggle: "English",
+    langToggle: "EN",
+    langSwitch: "切换为英文",
     menuOpen: "打开菜单",
     menuClose: "关闭菜单",
     "hero.eyebrow": "Linux · macOS · Windows",
@@ -186,6 +189,70 @@ const previewAlts = {
 
 let currentLang = "en";
 
+/** 把浏览器语言标签归一化为官网支持的语言。 */
+function normalizeLanguage(language) {
+  if (typeof language !== "string") {
+    return null;
+  }
+  const tag = language.trim().toLowerCase().replaceAll("_", "-");
+  if (tag === "zh" || tag.startsWith("zh-")) {
+    return "zh";
+  }
+  if (tag === "en" || tag.startsWith("en-")) {
+    return "en";
+  }
+  return null;
+}
+
+/** 从浏览器按优先级排列的语言中选出首个受支持的选项。 */
+function detectBrowserLanguage() {
+  const languages = Array.from(navigator.languages || []);
+  if (navigator.language) {
+    languages.push(navigator.language);
+  }
+  for (const language of languages) {
+    const supported = normalizeLanguage(language);
+    if (supported) {
+      return supported;
+    }
+  }
+  return "en";
+}
+
+/** 读取显式传入的语言参数，供分享链接或手动指定使用。 */
+function readLanguageFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return normalizeLanguage(params.get("lang"));
+}
+
+/** 读取用户手动切换后保存的语言偏好。 */
+function readStoredLanguage() {
+  try {
+    return normalizeLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** 保存手动选择，存储不可用时仍允许当前页面切换。 */
+function storeLanguage(language) {
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+  } catch {
+    // 隐私模式或禁用存储时忽略持久化，不影响本次手动切换。
+  }
+}
+
+/** 若当前地址已显式指定语言，手动切换时一并更新，避免刷新后跳回旧值。 */
+function syncLanguageInUrl(language) {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("lang")) {
+    return;
+  }
+  url.searchParams.set("lang", language);
+  window.history.replaceState(window.history.state, "", url);
+}
+
 /** 按当前语言刷新页面文案。 */
 function applyLanguage(lang) {
   // 1. 只接受已提供的语言包，缺省回落到英文
@@ -210,6 +277,8 @@ function applyLanguage(lang) {
   const langToggle = document.getElementById("lang-toggle");
   if (langToggle) {
     langToggle.textContent = pack.langToggle;
+    langToggle.setAttribute("aria-label", pack.langSwitch);
+    langToggle.setAttribute("title", pack.langSwitch);
   }
   const menuToggle = document.getElementById("menu-toggle");
   if (menuToggle) {
@@ -297,15 +366,25 @@ function bindPage() {
     link.setAttribute("href", RELEASES_URL);
   });
 
-  // 2. 语言按钮在中英文之间切换
+  // 2. 语言按钮作为自动识别之外的手动覆盖，并记住用户选择
   const langToggle = document.getElementById("lang-toggle");
   if (langToggle) {
     langToggle.addEventListener("click", () => {
-      applyLanguage(currentLang === "en" ? "zh" : "en");
+      const nextLang = currentLang === "en" ? "zh" : "en";
+      storeLanguage(nextLang);
+      syncLanguageInUrl(nextLang);
+      applyLanguage(nextLang);
     });
   }
 
-  // 3. 小屏菜单开关，点导航后收起
+  // 3. 未手动指定语言时，跟随浏览器语言偏好的变化
+  window.addEventListener("languagechange", () => {
+    if (!readStoredLanguage() && !readLanguageFromUrl()) {
+      applyLanguage(detectBrowserLanguage());
+    }
+  });
+
+  // 4. 小屏菜单开关，点导航后收起
   const menuToggle = document.getElementById("menu-toggle");
   const nav = document.getElementById("site-nav");
   if (menuToggle && nav) {
@@ -323,16 +402,16 @@ function bindPage() {
     });
   }
 
-  // 4. 截图标签切换预览
+  // 5. 截图标签切换预览
   document.querySelectorAll(".preview-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       showPreview(tab.getAttribute("data-shot"));
     });
   });
 
-  // 5. 绑定滚动渐进显现
+  // 6. 绑定滚动渐进显现
   bindReveal();
 }
 
-applyLanguage("en");
+applyLanguage(readLanguageFromUrl() || readStoredLanguage() || detectBrowserLanguage());
 bindPage();
