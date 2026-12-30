@@ -22,7 +22,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -30,12 +30,23 @@ jobs:
           - name: linux-amd64
             os: ubuntu-24.04
             platform: linux
+            arch: amd64
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
           - name: macos-universal
             os: macos-latest
             platform: darwin
+            arch: universal
           - name: windows-amd64
             os: windows-latest
             platform: windows
+            arch: amd64
+          - name: windows-arm64
+            os: windows-latest
+            platform: windows
+            arch: arm64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,8 +61,7 @@ jobs:
             libgtk-4-dev \
             libwebkitgtk-6.0-dev \
             librsvg2-dev \
-            rpm \
-            python3-pil
+            rpm
 
       - name: Install NSIS
         if: matrix.platform == 'windows'
@@ -84,7 +94,6 @@ jobs:
           python-version: "3.12"
 
       - name: Install icon renderer
-        if: matrix.platform != 'linux'
         run: python -m pip install pillow
 
       - name: Install Wails CLI
@@ -98,6 +107,13 @@ jobs:
         shell: bash
         run: python scripts/set-version.py "${GITHUB_REF_NAME}"
 
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          VERSION="$(python -c 'import pathlib,re; print(re.search(r"version: \"([^\"]+)\"", pathlib.Path("build/config.yml").read_text()).group(1))')"
+          echo "value=${VERSION}" >> "$GITHUB_OUTPUT"
+
       - name: Render application icons
         shell: bash
         run: bash scripts/render-icon.sh
@@ -108,11 +124,14 @@ jobs:
 
       - name: Package Linux installers
         if: matrix.platform == 'linux'
+        env:
+          GOARCH: ${{ matrix.arch }}
         run: |
-          wails3 task linux:create:deb
-          wails3 task linux:create:rpm
+          wails3 task linux:create:deb ARCH=${{ matrix.arch }}
+          wails3 task linux:create:rpm ARCH=${{ matrix.arch }}
           mkdir -p dist
-          cp bin/*.deb bin/*.rpm dist/
+          cp "$(ls bin/*.deb | head -n 1)" "dist/UTerm-${{ steps.version.outputs.value }}-linux-${{ matrix.arch }}.deb"
+          cp "$(ls bin/*.rpm | head -n 1)" "dist/UTerm-${{ steps.version.outputs.value }}-linux-${{ matrix.arch }}.rpm"
 
       - name: Package macOS disk image
         if: matrix.platform == 'darwin'
@@ -120,16 +139,17 @@ jobs:
           wails3 task darwin:package:universal
           wails3 task darwin:create:dmg
           mkdir -p dist
-          VERSION="$(python -c 'import pathlib,re; print(re.search(r"version: \"([^\"]+)\"", pathlib.Path("build/config.yml").read_text()).group(1))')"
-          cp bin/*.dmg "dist/UTerm-${VERSION}-macos-universal.dmg"
+          cp bin/*.dmg "dist/UTerm-${{ steps.version.outputs.value }}-macos-universal.dmg"
 
       - name: Package Windows installer
         if: matrix.platform == 'windows'
         shell: bash
+        env:
+          GOARCH: ${{ matrix.arch }}
         run: |
-          wails3 task windows:package
+          wails3 task windows:package ARCH=${{ matrix.arch }}
           mkdir -p dist
-          cp bin/*installer*.exe dist/
+          cp bin/*installer*.exe "dist/UTerm-${{ steps.version.outputs.value }}-windows-${{ matrix.arch }}-installer.exe"
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4

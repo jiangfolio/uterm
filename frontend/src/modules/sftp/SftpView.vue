@@ -8,6 +8,7 @@ import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
 import ContextMenu from "@/components/ContextMenu.vue";
 import { sftpApi } from "@/services/api";
+import { translateError } from "@/services/errors";
 import { confirmDialog, openFileEditor, pickHost, promptDialog } from "@/services/dialog";
 import { onPanelShow, revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
@@ -40,6 +41,7 @@ const remoteError = ref("");
 const clientId = ref("");
 const selectedHost = ref("");
 const progress = ref("");
+const verifying = ref(false);
 const menu = ref<any>(null);
 const splitEl = ref<HTMLElement | null>(null);
 const splitRatio = ref(readSplitRatio());
@@ -364,12 +366,13 @@ async function onMenu(action: string) {
       await loadLocal();
     }
   } catch (err: any) {
-    win.showToast(err?.message || t("sftp.actionFailed"));
+    win.showToast(translateError(err?.message || "", t("sftp.actionFailed")));
   }
 }
 
 const offProgress = Events.On("sftp:progress", (ev: any) => {
   const data = ev?.data || ev || {};
+  verifying.value = !data.done && data.phase === "verify";
   progress.value = data.done ? "" : `${data.written || 0} / ${data.total || 0}`;
 });
 
@@ -579,7 +582,7 @@ onUnmounted(() => {
         </div>
       </template>
     </section>
-    <div v-if="progress" class="progress">{{ t("sftp.transfer", { progress }) }}</div>
+    <div v-if="progress" class="progress">{{ verifying ? t("sftp.verifying") : t("sftp.transfer", { progress }) }}</div>
     <ContextMenu
       v-if="menu"
       :x="menu.x"

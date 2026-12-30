@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"uterm/internal/ids"
@@ -148,7 +147,7 @@ func (s *Service) OpenRemote(hostID, windowID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ftp, err := sftp.NewClient(sshClient)
+	ftp, err := sftp.NewClient(sshClient, sftp.UseConcurrentReads(true), sftp.UseConcurrentWrites(true))
 	if err != nil {
 		if owned {
 			s.manager.Close(sessionID)
@@ -458,6 +457,8 @@ func removeRemoteAll(client *sftp.Client, target string) error {
 
 // Upload 上传本地文件到远端。
 func (s *Service) Upload(clientID, localPath, remotePath string) error {
+	// 1. 确认 SFTP 连接仍有效
+	// 2. 走带哈希校验的并发上传
 	item, err := s.remote(clientID)
 	if err != nil {
 		return err
@@ -467,87 +468,13 @@ func (s *Service) Upload(clientID, localPath, remotePath string) error {
 
 // Download 下载远端文件到本地。
 func (s *Service) Download(clientID, remotePath, localPath string) error {
+	// 1. 确认 SFTP 连接仍有效
+	// 2. 走带哈希校验的并发下载
 	item, err := s.remote(clientID)
 	if err != nil {
 		return err
 	}
 	return s.copyFile(remotePath, localPath, false, item)
-}
-
-func (s *Service) copyFile(src, dst string, upload bool, item *remoteClient) error {
-	var reader io.ReadCloser
-	var writer io.WriteCloser
-	var size int64
-	var err error
-	if upload {
-		info, statErr := os.Stat(src)
-		if statErr != nil {
-			return fmt.Errorf("本地文件不存在")
-		}
-		size = info.Size()
-		reader, err = os.Open(src)
-		if err != nil {
-			return err
-		}
-		writer, err = item.client.Create(dst)
-	} else {
-		info, statErr := item.client.Stat(src)
-		if statErr != nil {
-			return fmt.Errorf("远端文件不存在")
-		}
-		size = info.Size()
-		reader, err = item.client.Open(src)
-		if err != nil {
-			return err
-		}
-		writer, err = os.Create(dst)
-	}
-	if err != nil {
-		if reader != nil {
-			_ = reader.Close()
-		}
-		return err
-	}
-	defer reader.Close()
-	defer writer.Close()
-
-	buf := make([]byte, 32*1024)
-	var written int64
-	last := time.Now()
-	for {
-		n, readErr := reader.Read(buf)
-		if n > 0 {
-			if _, err := writer.Write(buf[:n]); err != nil {
-				return err
-			}
-			written += int64(n)
-			if s.app != nil && time.Since(last) > 150*time.Millisecond {
-				s.app.Event.Emit("sftp:progress", map[string]any{
-					"src":     src,
-					"dst":     dst,
-					"written": written,
-					"total":   size,
-				})
-				last = time.Now()
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return readErr
-		}
-	}
-	if s.app != nil {
-		s.app.Event.Emit("sftp:progress", map[string]any{
-			"src":     src,
-			"dst":     dst,
-			"written": written,
-			"total":   size,
-			"done":    true,
-		})
-	}
-	return nil
 }
 
 // CloseRemote 关闭 SFTP 客户端。若会话由 SFTP 独立创建则一并关闭。
