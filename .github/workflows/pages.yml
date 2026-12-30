@@ -27,19 +27,19 @@ jobs:
     steps:
       # 1. 取出仓库，后续只上传 website 目录
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # 2. 配置 Pages 部署环境
       - name: Configure Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
-      # 3. 上传官网静态文件
+      # 3. 上传官网静态文件；同名产物覆盖，避免重跑时出现多份 github-pages
       - name: Upload website
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: website
 
       # 4. 发布到 GitHub Pages
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
