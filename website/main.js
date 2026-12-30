@@ -15,7 +15,6 @@ const copy = {
     langSwitch: "Switch language to Chinese",
     menuOpen: "Open menu",
     menuClose: "Close menu",
-    "hero.eyebrow": "Linux · macOS · Windows",
     "hero.title": "Desktop SSH Client",
     "hero.lead": "Hosts, terminal, SFTP, snippets, and an Agent panel in one window.",
     "hero.cta": "Download UTerm",
@@ -99,7 +98,6 @@ const copy = {
     langSwitch: "切换为英文",
     menuOpen: "打开菜单",
     menuClose: "关闭菜单",
-    "hero.eyebrow": "Linux · macOS · Windows",
     "hero.title": "桌面 SSH 客户端",
     "hero.lead": "主机、终端、SFTP、脚本片段和 Agent 面板，都在同一个窗口里。",
     "hero.cta": "下载 UTerm",
@@ -327,6 +325,20 @@ function showPreview(shot) {
     tab.classList.toggle("is-active", selected);
     tab.setAttribute("aria-selected", selected ? "true" : "false");
   });
+
+  // 4. 小屏横向标签栏较长时，把刚选中的标签滚动到中间
+  const previewTabs = document.querySelector(".preview-tabs");
+  const selectedTab = document.querySelector(".preview-tab.is-active");
+  if (previewTabs && selectedTab && previewTabs.scrollWidth > previewTabs.clientWidth) {
+    const tabsRect = previewTabs.getBoundingClientRect();
+    const tabRect = selectedTab.getBoundingClientRect();
+    const targetLeft =
+      previewTabs.scrollLeft + (tabRect.left - tabsRect.left) - (previewTabs.clientWidth - tabRect.width) / 2;
+    previewTabs.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }
 }
 
 /** 滚动进入视口时按顺序显现区块。 */
@@ -337,13 +349,23 @@ function bindReveal() {
     return;
   }
 
-  // 2. 用户要求减少动效时直接显示，不再观察滚动
+  // 2. 首屏内容加载后立即入场，不等待滚动观察，避免产品截图被藏在首屏下方
+  const belowFoldNodes = [];
+  nodes.forEach((node) => {
+    if (node.closest(".hero")) {
+      node.classList.add("is-visible");
+    } else {
+      belowFoldNodes.push(node);
+    }
+  });
+
+  // 3. 用户要求减少动效时，其余区块也直接显示
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    nodes.forEach((node) => node.classList.add("is-visible"));
+    belowFoldNodes.forEach((node) => node.classList.add("is-visible"));
     return;
   }
 
-  // 3. 进入视口后加上可见态；首屏节点也会在观察后立刻出现
+  // 4. 下方区块进入视口后再依次显现
   const observer = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
@@ -356,7 +378,71 @@ function bindReveal() {
     },
     { threshold: 0.16, rootMargin: "0px 0px -8% 0px" }
   );
-  nodes.forEach((node) => observer.observe(node));
+  belowFoldNodes.forEach((node) => observer.observe(node));
+}
+
+/** 更新顶部阅读进度与导航栏滚动状态。 */
+function bindScrollEffects() {
+  const header = document.querySelector(".site-header");
+  let scheduled = false;
+
+  const update = () => {
+    const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+    const progress = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+    document.documentElement.style.setProperty("--scroll-progress", progress.toFixed(4));
+    if (header) {
+      header.classList.toggle("is-scrolled", window.scrollY > 12);
+    }
+    scheduled = false;
+  };
+  const scheduleUpdate = () => {
+    if (!scheduled) {
+      scheduled = true;
+      window.requestAnimationFrame(update);
+    }
+  };
+
+  window.addEventListener("scroll", scheduleUpdate, { passive: true });
+  window.addEventListener("resize", scheduleUpdate, { passive: true });
+  update();
+}
+
+/** 在支持精细指针的设备上启用首屏光晕与卡片聚光效果。 */
+function bindPointerEffects() {
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (reduceMotion || !finePointer) {
+    return;
+  }
+
+  const hero = document.querySelector(".hero");
+  if (hero) {
+    hero.addEventListener("pointermove", (event) => {
+      const rect = hero.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) / rect.width) * 100;
+      const y = ((event.clientY - rect.top) / rect.height) * 100;
+      hero.style.setProperty("--hero-pointer-x", x.toFixed(2) + "%");
+      hero.style.setProperty("--hero-pointer-y", y.toFixed(2) + "%");
+    });
+    hero.addEventListener("pointerleave", () => {
+      hero.style.removeProperty("--hero-pointer-x");
+      hero.style.removeProperty("--hero-pointer-y");
+    });
+  }
+
+  document.querySelectorAll(".feature-card, .security-grid article, .download-card").forEach((card) => {
+    card.addEventListener("pointermove", (event) => {
+      const rect = card.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) / rect.width) * 100;
+      const y = ((event.clientY - rect.top) / rect.height) * 100;
+      card.style.setProperty("--spot-x", x.toFixed(2) + "%");
+      card.style.setProperty("--spot-y", y.toFixed(2) + "%");
+    });
+    card.addEventListener("pointerleave", () => {
+      card.style.removeProperty("--spot-x");
+      card.style.removeProperty("--spot-y");
+    });
+  });
 }
 
 /** 绑定官网交互。 */
@@ -409,8 +495,10 @@ function bindPage() {
     });
   });
 
-  // 6. 绑定滚动渐进显现
+  // 6. 绑定滚动渐进显现、阅读进度与指针光效
   bindReveal();
+  bindScrollEffects();
+  bindPointerEffects();
 }
 
 applyLanguage(readLanguageFromUrl() || readStoredLanguage() || detectBrowserLanguage());
