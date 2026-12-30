@@ -16,6 +16,7 @@ import {
   sendTerminalInput,
 } from "@/services/terminalStream";
 import { terminalApi } from "@/services/api";
+import { translateError } from "@/services/errors";
 import { useI18n } from "vue-i18n";
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
@@ -91,7 +92,7 @@ async function reconnect() {
     attachSession(opened.session_id);
     scheduleFit();
   } catch (err: any) {
-    win.showToast(err?.message || t("terminal.reconnectFailed"));
+    win.showToast(translateError(err?.message || "", t("terminal.reconnectFailed")));
   } finally {
     reconnecting.value = false;
   }

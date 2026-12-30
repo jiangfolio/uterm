@@ -1,5 +1,5 @@
 import { Events } from "@wailsio/runtime";
-import { windowApi } from "@/services/api";
+import { hostsApi, windowApi } from "@/services/api";
 
 /** 兼容 Wails 事件回调里 data 直接给出或包一层的两种形态。 */
 function eventData(ev: any) {
@@ -129,10 +129,18 @@ export async function openHostEditor(host: any, title: string) {
 
 /** 选择一台主机，取消时返回空。 */
 export async function pickHost(title: string) {
+  // 1. 先拉全量主机，避免沿用当前窗口的搜索过滤
+  // 2. 把列表放进弹窗载荷，选择窗口可立刻渲染
+  let hostList: any[] = [];
+  try {
+    hostList = ((await hostsApi.ListHosts("")) || []) as any[];
+  } catch (err: any) {
+    console.error(err?.message || "加载主机失败");
+  }
   const result = await openDialog({
     kind: "host_picker",
     title,
-    payload: "{}",
+    payload: JSON.stringify({ hosts: hostList }),
     width: 480,
     height: 500,
   });

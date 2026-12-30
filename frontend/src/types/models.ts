@@ -28,6 +28,12 @@ export type TabItem = {
   title: string;
   session_id: string;
   host_id: string;
+  connecting?: boolean;
+  connect_error?: string;
+  connect_os_id?: string;
+  connect_address?: string;
+  connect_username?: string;
+  connect_port?: number;
 };
 
 export type WindowState = {

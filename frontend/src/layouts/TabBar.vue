@@ -13,7 +13,7 @@ const tearing = ref<{ tab: any; x: number; y: number } | null>(null);
 const menu = ref<any>(null);
 
 async function detachTab(tab: any) {
-  if (!tab || tab.kind === "vaults") {
+  if (!tab || tab.kind === "vaults" || (tab.kind === "terminal" && !tab.session_id)) {
     return;
   }
   try {
@@ -85,7 +85,7 @@ const menuItems = computed(() => {
   }
   items.push({ id: "closeOthers", label: t("tab.closeOthers") });
   items.push({ id: "closeAll", label: t("tab.closeAll") });
-  if (tab?.kind !== "vaults") {
+  if (tab?.kind !== "vaults" && tab?.session_id) {
     items.push({ id: "detach", label: t("tab.detach") });
   }
   return items;

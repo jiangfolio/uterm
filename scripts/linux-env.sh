@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
 # 保证当前 shell 能找到 go install 安装的 wails3。
-GO_BIN="${GOBIN:-${GOPATH:-$HOME/go}/bin}"
+if [[ -n "${GOBIN:-}" ]]; then
+  GO_BIN="$GOBIN"
+elif command -v go >/dev/null 2>&1; then
+  GO_BIN="$(go env GOBIN)"
+  if [[ -z "$GO_BIN" ]]; then
+    GO_BIN="$(go env GOPATH)"
+    GO_BIN="${GO_BIN%%:*}/bin"
+  fi
+else
+  GO_BIN="${GOPATH:-$HOME/go}"
+  GO_BIN="${GO_BIN%%:*}/bin"
+fi
 case ":$PATH:" in
   *":${GO_BIN}:"*) ;;
   *) export PATH="${GO_BIN}:$PATH" ;;
 esac
+unset GO_BIN
 
 # 若系统未安装 GTK4 开发包，则回退到用户目录下的解压头文件。
 SYSROOT="${HOME}/.local/uterm-sysroot"

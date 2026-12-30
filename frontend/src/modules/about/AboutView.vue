@@ -1,31 +1,68 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { Window } from "@wailsio/runtime";
+import { Browser } from "@wailsio/runtime";
 import UiButton from "@/components/UiButton.vue";
+import sponsorQr from "@/assets/sponsor-wechat.png";
+import appIcon from "@/assets/uterm-icon.svg";
+import { hidePanelWindow, onPanelShow, revealCurrentWindow } from "@/services/panel";
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
 
 const settings = useSettingsStore();
 const win = useWindowStore();
 const { t } = useI18n();
+let offShow: (() => void) | null = null;
 
 onMounted(async () => {
   await Promise.all([settings.load(), win.bootstrapPanel()]);
+  await revealCurrentWindow();
+  offShow = onPanelShow((name) => {
+    if (!name || name === "about") {
+      void settings.load();
+    }
+  });
 });
 
+onUnmounted(() => {
+  offShow?.();
+});
+
+const repoLinks = [
+  { label: "Gitee", url: "https://gitee.com/jiangfolio/uterm" },
+  { label: "GitHub", url: "https://github.com/jiangfolio/uterm" },
+];
+
+/** 用系统浏览器打开仓库地址。 */
+function openRepo(url: string) {
+  void Browser.OpenURL(url);
+}
+
 function close() {
-  void Window.Close();
+  void hidePanelWindow();
 }
 </script>
 
 <template>
-  <!-- 关于窗口：应用名、简介、版本 -->
+  <!-- 关于窗口：应用信息，以及赞助喝杯咖啡的收款码 -->
   <div class="panel-shell">
     <div class="about">
+      <button type="button" class="logo-btn" :title="repoLinks[1].url" @click="openRepo(repoLinks[1].url)">
+        <img class="logo" :src="appIcon" :alt="t('app.name')" />
+      </button>
       <strong>{{ t("app.name") }}</strong>
       <p>{{ t("about.desc") }}</p>
       <p class="ver">{{ t("about.version", { version: "0.1.0" }) }}</p>
+      <p class="repos">
+        <button v-for="item in repoLinks" :key="item.url" type="button" class="link" @click="openRepo(item.url)">
+          {{ item.label }}
+        </button>
+      </p>
+      <section class="sponsor">
+        <h2>{{ t("about.sponsor") }}</h2>
+        <p>{{ t("about.sponsorHint") }}</p>
+        <img :src="sponsorQr" :alt="t('about.sponsor')" />
+      </section>
     </div>
     <div class="footer">
       <UiButton variant="primary" @click="close">{{ t("dialog.ok") }}</UiButton>
@@ -46,10 +83,33 @@ function close() {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  padding: 24px 28px;
+  padding: 20px 24px 12px;
   text-align: center;
+  overflow: auto;
+}
+.logo-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.repos {
+  display: flex;
+  gap: 12px;
+}
+.link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
 }
 .about strong {
   font-size: 22px;
@@ -60,6 +120,23 @@ function close() {
 }
 .ver {
   font-size: 12px;
+}
+.sponsor {
+  width: 100%;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.sponsor h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.sponsor img {
+  width: min(240px, 100%);
+  height: auto;
+  border-radius: $radius-sm;
 }
 .footer {
   flex-shrink: 0;

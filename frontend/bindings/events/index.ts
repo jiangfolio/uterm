@@ -9,6 +9,16 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "agent:config".
+ */
+export const AgentConfig = "agent:config";
+
+/**
+ * Name of the custom event "agent:event".
+ */
+export const AgentEvent = "agent:event";
+
+/**
  * Name of the custom event "dialog:refresh".
  */
 export const DialogRefresh = "dialog:refresh";
@@ -27,6 +37,11 @@ export const HostkeyPrompt = "hostkey:prompt";
  * Name of the custom event "hosts:changed".
  */
 export const HostsChanged = "hosts:changed";
+
+/**
+ * Name of the custom event "panel:show".
+ */
+export const PanelShow = "panel:show";
 
 /**
  * Name of the custom event "session:closed".

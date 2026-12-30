@@ -2,7 +2,7 @@
 import { FolderOpen, Info, Monitor, ScrollText, Server, Settings } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
-import { terminalApi } from "@/services/api";
+import { connectLocal } from "@/services/connect";
 import { openAboutWindow, openSettingsWindow } from "@/services/dialog";
 import { useWindowStore } from "@/stores/window";
 
@@ -10,12 +10,7 @@ const win = useWindowStore();
 const { t } = useI18n();
 
 async function openLocal() {
-  try {
-    const opened = await terminalApi.OpenLocal(win.windowId, 80, 24);
-    await win.openTerminal(opened);
-  } catch (err: any) {
-    win.showToast(err?.message || t("terminal.localFailed"));
-  }
+  await connectLocal();
 }
 </script>
 

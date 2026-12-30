@@ -7,8 +7,8 @@ version: '3'
 info:
   companyName: "UTerm" # The name of the company
   productName: "UTerm" # The name of the application
-  productIdentifier: "com.uterm.app" # The unique product identifier
-  description: "Cross-platform SSH client" # The application description
+  productIdentifier: "cn.jiangbyte.uterm" # The unique product identifier
+  description: "Desktop SSH terminal and file manager" # The application description
   copyright: "(c) 2026, UTerm" # Copyright text
   comments: "Desktop SSH and SFTP client" # Comments
   version: "0.1.0" # The application version

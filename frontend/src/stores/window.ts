@@ -55,6 +55,8 @@ export const useWindowStore = defineStore("window", {
       const params = new URLSearchParams(window.location.search);
       this.windowId = params.get("window_id") || "main";
       this.platform = await windowApi.Platform();
+      const pending = this.tabs.filter((tab) => tab.kind === "terminal" && !tab.session_id);
+      const pendingActive = pending.some((tab) => tab.id === this.activeTabId) ? this.activeTabId : "";
       try {
         const state = (await windowApi.GetState(this.windowId)) as WindowState;
         this.tabs = (state.tabs || []) as TabItem[];
@@ -65,17 +67,29 @@ export const useWindowStore = defineStore("window", {
         this.activeTabId = tab.id;
       }
       this.tabs = ensureHostsTab(this.tabs);
+      pending.forEach((tab) => {
+        if (!this.tabs.some((item) => item.id === tab.id)) {
+          this.tabs.push(tab);
+        }
+      });
+      if (pendingActive) {
+        this.activeTabId = pendingActive;
+      }
       if (!this.tabs.some((item) => item.id === this.activeTabId)) {
         this.activeTabId = this.tabs[0].id;
       }
       await this.persist();
     },
-    /** 把当前标签写回后端。 */
+    /** 把当前标签写回后端。连接中的空会话不落盘，避免重启后留下断线标签。 */
     async persist() {
+      const tabs = this.tabs.filter((tab) => !(tab.kind === "terminal" && !tab.session_id));
+      const activeTabId = tabs.some((tab) => tab.id === this.activeTabId)
+        ? this.activeTabId
+        : tabs[0]?.id || this.activeTabId;
       await windowApi.SaveState({
         window_id: this.windowId,
-        tabs: this.tabs,
-        active_tab_id: this.activeTabId,
+        tabs,
+        active_tab_id: activeTabId,
       });
     },
     /** 激活指定标签。 */
@@ -110,6 +124,54 @@ export const useWindowStore = defineStore("window", {
       this.activeTabId = tab.id;
       await this.persist();
       return tab;
+    },
+    /** 先插入连接中的终端标签，会话成功后再写入 session。 */
+    openConnecting(payload: any) {
+      const tab = newTab("terminal", payload.title, {
+        host_id: payload.host_id || "",
+      });
+      tab.connecting = true;
+      tab.connect_error = "";
+      tab.connect_os_id = payload.os_id || "";
+      tab.connect_address = payload.address || "";
+      tab.connect_username = payload.username || "";
+      tab.connect_port = Number(payload.port) || 0;
+      this.tabs.push(tab);
+      this.activeTabId = tab.id;
+      return tab;
+    },
+    /** 连接成功后补上会话，并清掉加载态。 */
+    async finishConnecting(tabId: string, payload: any) {
+      const tab = this.tabs.find((item) => item.id === tabId);
+      if (!tab) {
+        return null;
+      }
+      tab.session_id = payload.session_id;
+      tab.host_id = payload.host_id || tab.host_id;
+      tab.title = payload.title || tab.title;
+      tab.connecting = false;
+      tab.connect_error = "";
+      await this.persist();
+      return tab;
+    },
+    /** 连接失败时留在当前标签展示错误，方便重试。 */
+    failConnecting(tabId: string, message: string) {
+      const tab = this.tabs.find((item) => item.id === tabId);
+      if (!tab) {
+        return;
+      }
+      tab.connecting = false;
+      tab.connect_error = message;
+    },
+    /** 重试前重新进入加载态。 */
+    markConnecting(tabId: string) {
+      const tab = this.tabs.find((item) => item.id === tabId);
+      if (!tab) {
+        return;
+      }
+      tab.connecting = true;
+      tab.connect_error = "";
+      this.activeTabId = tab.id;
     },
     /** 关闭标签，必要时关闭对应会话。主机标签常驻，直接忽略。 */
     async closeTab(tabId: string, closeSession = true) {

@@ -50,6 +50,13 @@ export function HasActiveSessions(windowID: string): $CancellablePromise<boolean
 }
 
 /**
+ * MarkPanelReady 记录前端已就绪，后续再次打开可直接显示。
+ */
+export function MarkPanelReady(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3731770300, name);
+}
+
+/**
  * OpenAbout 打开独立关于窗口；已打开则聚焦。
  */
 export function OpenAbout(): $CancellablePromise<void> {
@@ -99,7 +106,7 @@ export function SaveState(state: $models.State): $CancellablePromise<void> {
 }
 
 /**
- * SubmitDialog 提交弹窗结果并关闭窗口。
+ * SubmitDialog 提交弹窗结果并隐藏窗口，页面留着下次复用。
  */
 export function SubmitDialog(result: $models.DialogResult): $CancellablePromise<void> {
     return $Call.ByID(4290426820, result);

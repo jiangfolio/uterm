@@ -3,6 +3,7 @@ import * as SettingsAPI from "../../bindings/uterm/internal/settings/service";
 import * as TerminalAPI from "../../bindings/uterm/internal/terminal/service";
 import * as SftpAPI from "../../bindings/uterm/internal/sftp/service";
 import * as SnippetAPI from "../../bindings/uterm/internal/snippet/service";
+import * as AgentAPI from "../../bindings/uterm/internal/agent/service";
 import * as WindowAPI from "../../bindings/uterm/internal/window/service";
 
 /** 主机与分组接口。 */
@@ -15,5 +16,7 @@ export const terminalApi = TerminalAPI;
 export const sftpApi = SftpAPI;
 /** 脚本片段接口。 */
 export const snippetApi = SnippetAPI;
+/** Agent 配置与对话接口。 */
+export const agentApi = AgentAPI;
 /** 窗口与标签接口。 */
 export const windowApi = WindowAPI;

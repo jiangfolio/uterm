@@ -9,7 +9,9 @@ import UiInput from "@/components/UiInput.vue";
 import ContextMenu from "@/components/ContextMenu.vue";
 import { sftpApi } from "@/services/api";
 import { confirmDialog, openFileEditor, pickHost, promptDialog } from "@/services/dialog";
+import { onPanelShow, revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
+import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
 import type { FileEntry } from "@/types/models";
 
@@ -18,6 +20,7 @@ const props = defineProps({
 });
 
 const hosts = useHostsStore();
+const settings = useSettingsStore();
 const win = useWindowStore();
 const showLocalHidden = ref(readHiddenPref("local"));
 const showRemoteHidden = ref(readHiddenPref("remote"));
@@ -43,6 +46,7 @@ const splitRatio = ref(readSplitRatio());
 const splitting = ref(false);
 let stopSplit: (() => void) | null = null;
 let offConnect: (() => void) | null = null;
+let offShow: (() => void) | null = null;
 let connectSeq = 0;
 
 /** 读取上次保存的左右分栏比例。 */
@@ -370,26 +374,39 @@ const offProgress = Events.On("sftp:progress", (ev: any) => {
 });
 
 onMounted(async () => {
-  // 1. 加载主机列表和本地目录
+  // 1. 独立窗口先加载外观和窗口信息，再拉主机与本地目录
   // 2. 终端底栏或独立窗口带主机 ID 时自动连接
-  // 3. 独立窗口已打开时监听后续指定主机的连接请求
-  await hosts.load();
-  await loadLocal();
+  // 3. 独立窗口已打开时监听后续指定主机的连接请求，内容就绪后显示窗口
   const params = new URLSearchParams(window.location.search);
   const isPanel = params.get("panel") === "sftp";
-  const hostId = String(props.hostId || (isPanel ? params.get("host_id") || "" : ""));
-  if (hostId) {
-    await connectHost(hostId);
+  if (isPanel) {
+    await Promise.all([settings.load(), win.bootstrapPanel(), hosts.load()]);
+  } else {
+    await hosts.load();
   }
+  await loadLocal();
+  const hostId = String(props.hostId || (isPanel ? params.get("host_id") || "" : ""));
   if (!isPanel) {
+    if (hostId) {
+      await connectHost(hostId);
+    }
     return;
   }
+  await revealCurrentWindow();
   offConnect = Events.On("sftp:connect", (ev: any) => {
     const id = String(eventData(ev) || "");
     if (id) {
       void connectHost(id);
     }
   });
+  offShow = onPanelShow((name) => {
+    if (!name || name === "sftp") {
+      void hosts.load();
+    }
+  });
+  if (hostId) {
+    await connectHost(hostId);
+  }
 });
 
 watch(
@@ -410,6 +427,7 @@ function eventData(ev: any) {
 onUnmounted(() => {
   offProgress();
   offConnect?.();
+  offShow?.();
   stopSplit?.();
   connectSeq += 1;
   if (clientId.value) {

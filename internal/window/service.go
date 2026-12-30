@@ -44,6 +44,9 @@ type Service struct {
 	aboutReady      chan struct{}
 	sftpOpening     bool
 	sftpReady       chan struct{}
+	panelReady      map[string]bool
+	destroyPanel    map[string]bool
+	destroyAux      bool
 }
 
 // NewService 创建窗口服务。
@@ -54,6 +57,8 @@ func NewService(manager *session.Manager, confirmClose func() bool) *Service {
 		dialogs:      map[string]*dialogState{},
 		forceClose:   map[string]bool{},
 		confirmClose: confirmClose,
+		panelReady:   map[string]bool{},
+		destroyPanel: map[string]bool{},
 	}
 }
 
@@ -161,6 +166,7 @@ func (s *Service) windowOptions(name, url string) application.WebviewWindowOptio
 		MinHeight:        600,
 		URL:              url,
 		BackgroundColour: application.NewRGB(18, 20, 24),
+		Hidden:           true,
 	}
 }
 
@@ -171,6 +177,7 @@ func (s *Service) OpenMain() *application.WebviewWindow {
 	s.EnsureMain()
 	win := s.app.Window.NewWithOptions(s.windowOptions("main", "/"))
 	s.bindClose(win, "main")
+	s.watchReady("main")
 	return win
 }
 
@@ -191,7 +198,7 @@ func (s *Service) OpenWindow(tabs []Tab, activeTabID string) (string, error) {
 	}
 	win := s.app.Window.NewWithOptions(s.windowOptions(id, "/?window_id="+id))
 	s.bindClose(win, id)
-	win.Focus()
+	s.watchReady(id)
 	return id, nil
 }
 
@@ -278,6 +285,7 @@ func (s *Service) bindClose(win *application.WebviewWindow, windowID string) {
 		delete(s.forceClose, windowID)
 		s.mu.Unlock()
 		s.CloseWindowSessions(windowID)
+		s.destroyAuxIfLastWorkspace()
 	})
 }
 

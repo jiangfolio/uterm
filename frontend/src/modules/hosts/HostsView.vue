@@ -7,7 +7,8 @@ import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
 import ContextMenu from "@/components/ContextMenu.vue";
-import { hostsApi, terminalApi } from "@/services/api";
+import { hostsApi } from "@/services/api";
+import { connectHost } from "@/services/connect";
 import { confirmDialog, openHostEditor, promptDialog } from "@/services/dialog";
 import { useHostsStore } from "@/stores/hosts";
 import { useWindowStore } from "@/stores/window";
@@ -36,13 +37,7 @@ function hostSubtitle(host: any) {
 onMounted(() => hosts.load());
 
 async function connect(host: any) {
-  try {
-    const opened = await terminalApi.OpenSSH(host.id, win.windowId, 80, 24);
-    await win.openTerminal(opened);
-    await hosts.load();
-  } catch (err: any) {
-    win.showToast(err?.message || t("hosts.connectFailed"));
-  }
+  await connectHost(host);
 }
 
 async function createGroup() {

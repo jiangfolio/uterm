@@ -43,6 +43,7 @@ type DialogResult struct {
 type dialogState struct {
 	info      DialogInfo
 	submitted bool
+	settled   bool
 	promptID  string
 	creating  bool
 	ready     chan struct{}
@@ -67,6 +68,7 @@ func (s *Service) panelOptions(name, title, rawURL string, width, height int, re
 		URL:              rawURL,
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		InitialPosition:  application.WindowCentered,
+		Hidden:           true,
 	}
 }
 
@@ -117,13 +119,15 @@ func (s *Service) hasNamed(name string) bool {
 	return len(s.namedWindows(name)) > 0
 }
 
-// focusNamed 聚焦指定窗口；若出现同名多例则隐藏多余窗口。
+// focusNamed 聚焦指定窗口；前端尚未就绪时先不显示，避免空白窗闪一下。
 func (s *Service) focusNamed(name string) bool {
 	wins := s.namedWindows(name)
 	if len(wins) == 0 {
 		return false
 	}
-	s.bringToFront(wins[0])
+	if s.isPanelReady(name) {
+		s.bringToFront(wins[0])
+	}
 	for _, extra := range wins[1:] {
 		extra.Hide()
 	}
@@ -144,9 +148,7 @@ func (s *Service) closeKindWindows(kind, keep string) {
 	}
 	s.mu.Unlock()
 	for _, id := range ids {
-		for _, win := range s.namedWindows(id) {
-			win.Close()
-		}
+		s.closeNamedWindows(id)
 	}
 }
 
@@ -195,6 +197,9 @@ func (s *Service) OpenSettings() error {
 	}
 	for {
 		if s.focusNamed("settings") {
+			if s.isPanelReady("settings") {
+				s.app.Event.Emit("panel:show", "settings")
+			}
 			return nil
 		}
 		s.mu.Lock()
@@ -213,8 +218,9 @@ func (s *Service) OpenSettings() error {
 		ready := s.settingsReady
 		s.mu.Unlock()
 
-		win := s.app.Window.NewWithOptions(s.panelOptions("settings", "Settings", "/?panel=settings", 820, 540, true, false))
-		s.bringToFront(win)
+		win := s.app.Window.NewWithOptions(s.panelOptions("settings", "Settings", "/?panel=settings", 980, 680, true, false))
+		s.bindPanelHide(win, "settings", nil)
+		s.watchReady("settings")
 
 		s.mu.Lock()
 		s.settingsOpening = false
@@ -234,6 +240,9 @@ func (s *Service) OpenAbout() error {
 	}
 	for {
 		if s.focusNamed("about") {
+			if s.isPanelReady("about") {
+				s.app.Event.Emit("panel:show", "about")
+			}
 			return nil
 		}
 		s.mu.Lock()
@@ -252,8 +261,9 @@ func (s *Service) OpenAbout() error {
 		ready := s.aboutReady
 		s.mu.Unlock()
 
-		win := s.app.Window.NewWithOptions(s.panelOptions("about", "About", "/?panel=about", 420, 280, false, false))
-		s.bringToFront(win)
+		win := s.app.Window.NewWithOptions(s.panelOptions("about", "About", "/?panel=about", 420, 620, false, false))
+		s.bindPanelHide(win, "about", nil)
+		s.watchReady("about")
 
 		s.mu.Lock()
 		s.aboutOpening = false
@@ -278,6 +288,9 @@ func (s *Service) OpenSftp(hostID string) error {
 	}
 	for {
 		if s.focusNamed("sftp") {
+			if s.isPanelReady("sftp") {
+				s.app.Event.Emit("panel:show", "sftp")
+			}
 			if hostID != "" {
 				s.app.Event.Emit("sftp:connect", hostID)
 			}
@@ -301,7 +314,8 @@ func (s *Service) OpenSftp(hostID string) error {
 
 		win := s.app.Window.NewWithOptions(s.panelOptions("sftp", "SFTP", rawURL, 1100, 700, true, false))
 		win.SetMinSize(800, 500)
-		s.bringToFront(win)
+		s.bindPanelHide(win, "sftp", nil)
+		s.watchReady("sftp")
 
 		s.mu.Lock()
 		s.sftpOpening = false
@@ -333,6 +347,8 @@ func (s *Service) OpenDialog(spec DialogSpec) (string, error) {
 		if item != nil {
 			item.info.Title = spec.Title
 			item.info.Payload = spec.Payload
+			item.submitted = false
+			item.settled = false
 			if item.creating {
 				ready := item.ready
 				s.mu.Unlock()
@@ -341,9 +357,10 @@ func (s *Service) OpenDialog(spec DialogSpec) (string, error) {
 			}
 			s.mu.Unlock()
 			s.closeKindWindows(spec.Kind, id)
-			if s.focusNamed(id) {
+			if s.hasNamed(id) {
 				s.setNamedTitle(id, spec.Title)
 				s.app.Event.Emit("dialog:refresh", id)
+				s.focusNamed(id)
 				return id, nil
 			}
 			s.mu.Lock()
@@ -361,11 +378,14 @@ func (s *Service) OpenDialog(spec DialogSpec) (string, error) {
 			} else {
 				s.dialogs[id].info.Title = spec.Title
 				s.dialogs[id].info.Payload = spec.Payload
+				s.dialogs[id].submitted = false
+				s.dialogs[id].settled = false
 			}
 			s.mu.Unlock()
 			s.closeKindWindows(spec.Kind, id)
 			s.setNamedTitle(id, spec.Title)
 			s.app.Event.Emit("dialog:refresh", id)
+			s.focusNamed(id)
 			return id, nil
 		}
 
@@ -383,10 +403,10 @@ func (s *Service) OpenDialog(spec DialogSpec) (string, error) {
 		s.mu.Unlock()
 
 		width, height, resize := dialogSize(spec)
-		rawURL := "/?panel=dialog&dialog_id=" + url.QueryEscape(id)
+		rawURL := "/?panel=dialog&dialog_id=" + url.QueryEscape(id) + "&kind=" + url.QueryEscape(spec.Kind)
 		win := s.app.Window.NewWithOptions(s.panelOptions(id, spec.Title, rawURL, width, height, resize, true))
 		s.bindDialogClose(win, id)
-		s.bringToFront(win)
+		s.watchReady(id)
 		s.closeKindWindows(spec.Kind, id)
 
 		s.mu.Lock()
@@ -444,10 +464,10 @@ func dialogSize(spec DialogSpec) (int, int, bool) {
 		}
 	case "confirm":
 		if width <= 0 {
-			width = 480
+			width = 520
 		}
 		if height <= 0 {
-			height = 240
+			height = 280
 		}
 	default:
 		if width <= 0 {
@@ -471,11 +491,11 @@ func (s *Service) GetDialog(dialogID string) (DialogInfo, error) {
 	return item.info, nil
 }
 
-// SubmitDialog 提交弹窗结果并关闭窗口。
+// SubmitDialog 提交弹窗结果并隐藏窗口，页面留着下次复用。
 func (s *Service) SubmitDialog(result DialogResult) error {
-	// 1. 标记已提交，避免关窗时再发一次取消
+	// 1. 标记已提交，避免隐藏时再发一次取消
 	// 2. 指纹弹窗同步唤醒等待中的 SSH 握手
-	// 3. 通知发起窗口并关闭弹窗
+	// 3. 通知发起窗口并隐藏弹窗
 	if result.DialogID == "" {
 		return fmt.Errorf("弹窗不存在")
 	}
@@ -486,6 +506,7 @@ func (s *Service) SubmitDialog(result DialogResult) error {
 		return fmt.Errorf("弹窗不存在")
 	}
 	item.submitted = true
+	item.settled = true
 	kind := item.info.Kind
 	promptID := item.promptID
 	s.mu.Unlock()
@@ -496,9 +517,7 @@ func (s *Service) SubmitDialog(result DialogResult) error {
 	}
 	if s.app != nil {
 		s.app.Event.Emit("dialog:result", result)
-		for _, win := range s.namedWindows(result.DialogID) {
-			win.Close()
-		}
+		s.hideNamed(result.DialogID)
 	}
 	return nil
 }
@@ -522,6 +541,8 @@ func (s *Service) OpenHostKeyDialog(prompt session.HostKeyPrompt) {
 			item.info.Title = "Host key"
 			item.info.Payload = string(raw)
 			item.promptID = prompt.PromptID
+			item.submitted = false
+			item.settled = false
 			if item.creating {
 				ready := item.ready
 				s.mu.Unlock()
@@ -529,8 +550,9 @@ func (s *Service) OpenHostKeyDialog(prompt session.HostKeyPrompt) {
 				continue
 			}
 			s.mu.Unlock()
-			if s.focusNamed(id) {
+			if s.hasNamed(id) {
 				s.app.Event.Emit("dialog:refresh", id)
+				s.focusNamed(id)
 				return
 			}
 			s.mu.Lock()
@@ -541,7 +563,7 @@ func (s *Service) OpenHostKeyDialog(prompt session.HostKeyPrompt) {
 			continue
 		}
 		s.mu.Unlock()
-		if s.focusNamed(id) {
+		if s.hasNamed(id) {
 			s.mu.Lock()
 			s.dialogs[id] = &dialogState{
 				info:     DialogInfo{DialogID: id, Kind: "host_key", Title: "Host key", Payload: string(raw)},
@@ -549,6 +571,7 @@ func (s *Service) OpenHostKeyDialog(prompt session.HostKeyPrompt) {
 			}
 			s.mu.Unlock()
 			s.app.Event.Emit("dialog:refresh", id)
+			s.focusNamed(id)
 			return
 		}
 		s.mu.Lock()
@@ -565,9 +588,9 @@ func (s *Service) OpenHostKeyDialog(prompt session.HostKeyPrompt) {
 		}
 		s.mu.Unlock()
 
-		win := s.app.Window.NewWithOptions(s.panelOptions(id, "Host key", "/?panel=dialog&dialog_id=hostkey", 520, 340, false, true))
+		win := s.app.Window.NewWithOptions(s.panelOptions(id, "Host key", "/?panel=dialog&dialog_id=hostkey&kind=host_key", 520, 340, false, true))
 		s.bindDialogClose(win, id)
-		s.bringToFront(win)
+		s.watchReady(id)
 
 		s.mu.Lock()
 		if current := s.dialogs[id]; current != nil {
@@ -581,9 +604,36 @@ func (s *Service) OpenHostKeyDialog(prompt session.HostKeyPrompt) {
 }
 
 func (s *Service) bindDialogClose(win *application.WebviewWindow, dialogID string) {
+	s.bindPanelHide(win, dialogID, func() {
+		s.cancelDialog(dialogID)
+	})
 	win.OnWindowEvent(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		s.finishDialog(dialogID)
 	})
+}
+
+// cancelDialog 用户关掉弹窗时按取消回传，窗口本身隐藏复用。
+func (s *Service) cancelDialog(dialogID string) {
+	s.mu.Lock()
+	item, ok := s.dialogs[dialogID]
+	if !ok {
+		s.mu.Unlock()
+		return
+	}
+	if item.settled {
+		s.mu.Unlock()
+		return
+	}
+	item.settled = true
+	kind := item.info.Kind
+	promptID := item.promptID
+	s.mu.Unlock()
+	if kind == "host_key" && promptID != "" {
+		s.manager.ResolveHostKey(promptID, false)
+	}
+	if s.app != nil {
+		s.app.Event.Emit("dialog:result", DialogResult{DialogID: dialogID, Kind: kind, OK: false})
+	}
 }
 
 func (s *Service) finishDialog(dialogID string) {
@@ -595,11 +645,11 @@ func (s *Service) finishDialog(dialogID string) {
 	}
 	delete(s.dialogs, dialogID)
 	closeReady(item)
-	submitted := item.submitted
+	settled := item.settled
 	kind := item.info.Kind
 	promptID := item.promptID
 	s.mu.Unlock()
-	if submitted {
+	if settled {
 		return
 	}
 	if kind == "host_key" && promptID != "" {

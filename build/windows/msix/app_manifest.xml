@@ -8,7 +8,7 @@
   IgnorableNamespaces="uap3">
   
   <Identity 
-    Name="com.example.uterm"
+    Name="cn.jiangbyte.uterm"
     Publisher="CN=My Company"
     Version="0.1.0.0"
     ProcessorArchitecture="x64" />
@@ -29,7 +29,7 @@
   </Resources>
   
   <Applications>
-    <Application Id="com.example.uterm" Executable="uterm" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="cn.jiangbyte.uterm" Executable="uterm" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="UTerm"
         Description="Cross-platform SSH client"

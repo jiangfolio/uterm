@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from "vue";
 import { BotMessageSquare, FolderOpen, ScrollText } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
-import AgentPanel from "@/modules/agent/AgentPanel.vue";
-import SnippetPanel from "@/modules/snippets/SnippetPanel.vue";
+
+const AgentPanel = defineAsyncComponent(() => import("@/modules/agent/AgentPanel.vue"));
+const SnippetPanel = defineAsyncComponent(() => import("@/modules/snippets/SnippetPanel.vue"));
 
 const props = defineProps({
   sftpOpen: { type: Boolean, default: false },
@@ -131,9 +132,9 @@ onUnmounted(() => {
 
 <template>
   <div class="right-rail" :class="{ resizing }">
-    <div v-if="panel" class="mask" @click="closePanel" />
+    <div v-show="panel" class="mask" @click="closePanel" />
     <aside
-      v-if="panel"
+      v-show="panel"
       ref="popupEl"
       class="popup"
       :style="popupStyle"
@@ -152,7 +153,7 @@ onUnmounted(() => {
         <strong>{{ title }}</strong>
       </header>
       <SnippetPanel v-if="panel === 'snippets'" />
-      <AgentPanel v-else-if="panel === 'agent'" />
+      <AgentPanel v-show="panel === 'agent'" />
     </aside>
     <aside class="rail">
       <button
@@ -220,6 +221,11 @@ onUnmounted(() => {
   border: 0;
   border-left: 1px solid var(--border);
   border-radius: 0;
+}
+.popup > :deep(.panel) {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 .resize {
   position: absolute;

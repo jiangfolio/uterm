@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
+	"uterm/internal/agent"
 	"uterm/internal/crypto"
 	"uterm/internal/host"
 	"uterm/internal/paths"
@@ -29,6 +30,7 @@ type Runtime struct {
 	SFTP     *sftp.Service
 	Snippets *snippet.Service
 	Windows  *window.Service
+	Agent    *agent.Service
 	Manager  *session.Manager
 }
 
@@ -57,6 +59,7 @@ func Start(assets fs.FS) error {
 	termSvc := terminal.NewService(st, hostSvc, manager)
 	sftpSvc := sftp.NewService(st, manager, termSvc)
 	snippetSvc := snippet.NewService(st)
+	agentSvc := agent.NewService(st, vault, manager)
 	winSvc := window.NewService(manager, func() bool {
 		values, err := settingsSvc.Get()
 		if err != nil {
@@ -73,9 +76,12 @@ func Start(assets fs.FS) error {
 	application.RegisterEvent[map[string]any]("sftp:progress")
 	application.RegisterEvent[window.DialogResult]("dialog:result")
 	application.RegisterEvent[string]("dialog:refresh")
+	application.RegisterEvent[string]("panel:show")
 	application.RegisterEvent[string]("window:close-request")
 	application.RegisterEvent[bool]("snippets:changed")
 	application.RegisterEvent[string]("sftp:connect")
+	application.RegisterEvent[agent.Event]("agent:event")
+	application.RegisterEvent[bool]("agent:config")
 
 	wailsApp := application.New(application.Options{
 		Name:        "UTerm",
@@ -86,6 +92,7 @@ func Start(assets fs.FS) error {
 			application.NewService(termSvc),
 			application.NewService(sftpSvc),
 			application.NewService(snippetSvc),
+			application.NewService(agentSvc),
 			application.NewService(winSvc),
 		},
 		Assets: application.AssetOptions{
@@ -101,6 +108,7 @@ func Start(assets fs.FS) error {
 	termSvc.SetApp(wailsApp)
 	sftpSvc.SetApp(wailsApp)
 	snippetSvc.SetApp(wailsApp)
+	agentSvc.SetApp(wailsApp)
 	winSvc.SetApp(wailsApp)
 	manager.SetApp(wailsApp)
 	manager.SetHostKeyOpen(winSvc.OpenHostKeyDialog)

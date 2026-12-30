@@ -1,10 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=uterm
+Name=UTerm
 Exec=uterm
 Icon=uterm
-Categories=Development;
+Categories=Network;Development;
 Terminal=false
-Keywords=wails
+Keywords=ssh;sftp;terminal;
 Version=1.0
 StartupNotify=false
+Comment=Desktop SSH terminal and file manager
+StartupWMClass=uterm

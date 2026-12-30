@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 import OsLogo from "@/components/OsLogo.vue";
 import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
-import { terminalApi } from "@/services/api";
+import { connectHost } from "@/services/connect";
 import { useHostsStore } from "@/stores/hosts";
 import { useWindowStore } from "@/stores/window";
 
@@ -46,12 +46,7 @@ const recentHosts = computed(() => hosts.recent.filter(matchHost));
 const allHosts = computed(() => hosts.hosts.filter(matchHost));
 
 async function connect(host: any) {
-  try {
-    const opened = await terminalApi.OpenSSH(host.id, win.windowId, 80, 24);
-    await win.openTerminal(opened);
-  } catch (err: any) {
-    win.showToast(err?.message || t("newtab.connectFailed"));
-  }
+  await connectHost(host);
 }
 </script>
 

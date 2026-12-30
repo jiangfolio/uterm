@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import SideRail from "./SideRail.vue";
 import RightRail from "./RightRail.vue";
 import TabBar from "./TabBar.vue";
 import HostsView from "@/modules/hosts/HostsView.vue";
-import SftpView from "@/modules/sftp/SftpView.vue";
-import TerminalView from "@/modules/terminal/TerminalView.vue";
-import NewTabView from "@/modules/newtab/NewTabView.vue";
-import SnippetsView from "@/modules/snippets/SnippetsView.vue";
+import ConnectingView from "@/modules/terminal/ConnectingView.vue";
+
+const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"));
+const TerminalView = defineAsyncComponent(() => import("@/modules/terminal/TerminalView.vue"));
+const NewTabView = defineAsyncComponent(() => import("@/modules/newtab/NewTabView.vue"));
+const SnippetsView = defineAsyncComponent(() => import("@/modules/snippets/SnippetsView.vue"));
 import { useI18n } from "vue-i18n";
 import { useWindowStore } from "@/stores/window";
 
@@ -19,7 +21,14 @@ const dockHeight = ref(readDockHeight());
 const docking = ref(false);
 let stopDock: (() => void) | null = null;
 
-const isTerminal = computed(() => win.activeTab?.kind === "terminal");
+const isTerminal = computed(() => win.activeTab?.kind === "terminal" && Boolean(win.activeTab?.session_id));
+const connectingTab = computed(() => {
+  const tab = win.activeTab;
+  if (tab?.kind === "terminal" && !tab.session_id) {
+    return tab;
+  }
+  return null;
+});
 const dockHostId = computed(() => String(win.activeTab?.host_id || ""));
 const showDock = computed(() => sftpDock.value && isTerminal.value);
 
@@ -103,8 +112,9 @@ function resetDockSplit() {
             <SftpView v-else-if="win.activeTab?.kind === 'sftp'" />
             <SnippetsView v-else-if="win.activeTab?.kind === 'snippets'" />
             <NewTabView v-else-if="win.activeTab?.kind === 'newtab'" />
+            <ConnectingView v-if="connectingTab" :tab="connectingTab" />
             <TerminalView
-              v-for="tab in win.tabs.filter((item) => item.kind === 'terminal')"
+              v-for="tab in win.tabs.filter((item) => item.kind === 'terminal' && item.session_id)"
               v-show="win.activeTabId === tab.id"
               :key="tab.id"
               :tab="tab"
@@ -196,8 +206,11 @@ function resetDockSplit() {
 }
 .toast {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: min(420px, calc(100% - 32px));
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   padding: 8px 12px;

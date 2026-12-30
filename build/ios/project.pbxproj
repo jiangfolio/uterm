@@ -180,7 +180,7 @@
 					"$(inherited)",
 					"-ObjC",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.example.uterm";
+				PRODUCT_BUNDLE_IDENTIFIER = "cn.jiangbyte.uterm";
 				PRODUCT_NAME = "UTerm";
 				CODE_SIGNING_ALLOWED = NO;
 				SDKROOT = iphoneos;
@@ -196,7 +196,7 @@
 					"$(inherited)",
 					"-ObjC",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.example.uterm";
+				PRODUCT_BUNDLE_IDENTIFIER = "cn.jiangbyte.uterm";
 				PRODUCT_NAME = "UTerm";
 				CODE_SIGNING_ALLOWED = NO;
 				SDKROOT = iphoneos;

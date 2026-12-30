@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from "vue";
 import { Events } from "@wailsio/runtime";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiInput from "@/components/UiInput.vue";
-import HostEditor from "@/modules/hosts/HostEditor.vue";
 import HostKeyModal from "@/modules/hosts/HostKeyModal.vue";
-import FileEditor from "@/modules/sftp/FileEditor.vue";
-import SnippetEditor from "@/modules/snippets/SnippetEditor.vue";
 import { windowApi } from "@/services/api";
+import { revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
+
+const HostEditor = defineAsyncComponent(() => import("@/modules/hosts/HostEditor.vue"));
+const FileEditor = defineAsyncComponent(() => import("@/modules/sftp/FileEditor.vue"));
+const SnippetEditor = defineAsyncComponent(() => import("@/modules/snippets/SnippetEditor.vue"));
 
 const settings = useSettingsStore();
 const hosts = useHostsStore();
@@ -19,6 +21,7 @@ const win = useWindowStore();
 const { t } = useI18n();
 const dialog = ref<any>(null);
 const error = ref("");
+const loading = ref(true);
 const inputValue = ref("");
 const payload = computed(() => {
   try {
@@ -27,6 +30,13 @@ const payload = computed(() => {
     return {};
   }
 });
+const pickerHosts = computed(() => {
+  if (Array.isArray(payload.value.hosts)) {
+    return payload.value.hosts;
+  }
+  return hosts.hosts;
+});
+const editorKey = computed(() => `${dialog.value?.dialog_id || ""}:${dialog.value?.payload || ""}`);
 let offRefresh: (() => void) | null = null;
 
 /** 兼容 Wails 事件回调里 data 直接给出或包一层的两种形态。 */
@@ -40,26 +50,35 @@ function eventData(ev: any) {
 async function loadDialog(dialogId: string) {
   dialog.value = await windowApi.GetDialog(dialogId);
   inputValue.value = payload.value.value || "";
-  if (dialog.value?.kind === "host_picker") {
-    await hosts.load();
+  if (dialog.value?.kind === "host_picker" && !Array.isArray(payload.value.hosts)) {
+    await hosts.load("");
   }
 }
 
 onMounted(async () => {
-  // 1. 加载外观、平台和弹窗内容
-  // 2. 输入框填入默认值
-  // 3. 同类弹窗被再次打开时刷新内容，避免多开窗口
-  await Promise.all([settings.load(), win.bootstrapPanel()]);
+  // 1. 并行加载外观、窗口信息和弹窗内容
+  // 2. 主机选择若已带列表则立刻渲染，否则再拉一次
+  // 3. 内容就绪后显示窗口；再次打开时刷新内容
   const params = new URLSearchParams(window.location.search);
   const dialogId = params.get("dialog_id") || "";
+  const kind = params.get("kind") || "";
+  const tasks: Promise<any>[] = [settings.load(), win.bootstrapPanel(), loadDialog(dialogId)];
+  if (kind === "host_picker" || kind === "host_editor") {
+    tasks.push(hosts.load(""));
+  }
   try {
-    await loadDialog(dialogId);
+    await Promise.all(tasks);
   } catch (err: any) {
     error.value = err?.message || t("dialog.loadFailed");
+  } finally {
+    loading.value = false;
+    await revealCurrentWindow();
   }
   offRefresh = Events.On("dialog:refresh", (ev: any) => {
     if (eventData(ev) === dialogId) {
-      void loadDialog(dialogId);
+      void loadDialog(dialogId).catch((err: any) => {
+        error.value = err?.message || t("dialog.loadFailed");
+      });
     }
   });
 });
@@ -84,18 +103,22 @@ async function submit(ok: boolean, value = "") {
 <template>
   <div class="panel-shell">
     <p v-if="error" class="hint">{{ error }}</p>
+    <p v-else-if="loading && !dialog" class="hint">{{ t("dialog.loading") }}</p>
     <HostEditor
       v-else-if="dialog?.kind === 'host_editor'"
+      :key="editorKey"
       :dialog-id="dialog.dialog_id"
       :host="payload"
     />
     <SnippetEditor
       v-else-if="dialog?.kind === 'snippet_editor'"
+      :key="editorKey"
       :dialog-id="dialog.dialog_id"
       :snippet="payload"
     />
     <FileEditor
       v-else-if="dialog?.kind === 'file_editor'"
+      :key="editorKey"
       :dialog-id="dialog.dialog_id"
       :file="payload"
     />
@@ -106,9 +129,10 @@ async function submit(ok: boolean, value = "") {
     />
     <div v-else-if="dialog?.kind === 'host_picker'" class="dialog-body">
       <div class="picker">
-        <p v-if="!hosts.hosts.length" class="hint">{{ t("hosts.empty") }}</p>
+        <p v-if="!pickerHosts.length && hosts.loading" class="hint">{{ t("hosts.loading") }}</p>
+        <p v-else-if="!pickerHosts.length" class="hint">{{ t("hosts.empty") }}</p>
         <button
-          v-for="host in hosts.hosts"
+          v-for="host in pickerHosts"
           :key="host.id"
           type="button"
           @click="submit(true, host.id)"
@@ -123,7 +147,7 @@ async function submit(ok: boolean, value = "") {
     </div>
     <div v-else-if="dialog?.kind === 'confirm'" class="dialog-body">
       <div class="form">
-        <p>{{ payload.message }}</p>
+        <p class="confirm-message">{{ payload.message }}</p>
       </div>
       <div class="footer">
         <UiButton @click="submit(false)">{{ t("dialog.cancel") }}</UiButton>
@@ -185,6 +209,14 @@ async function submit(ok: boolean, value = "") {
 .hint {
   color: var(--text-muted);
   font-size: 12px;
+}
+.hint {
+  padding: 16px 20px;
+}
+.confirm-message {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .footer {
   flex-shrink: 0;

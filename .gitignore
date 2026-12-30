@@ -10,23 +10,75 @@ Thumbs.db
 # Wails / Task 本地缓存
 .task/
 .wails/
+build/ios/xcode/
 build/ios/xcode/wails-path.env
+build/ios/DerivedData/
+**/xcuserdata/
 
 # 构建产物
 bin/
+dist/
 /uterm
 /uterm.exe
 *.exe
+*.deb
+*.rpm
+*.dmg
+*.AppImage
+*.AppDir
+*.AppDir/
+*.msi
+*.msix
+*.pkg
+*.pkg.tar
+*.pkg.tar.*
+*.apk
+*.aab
+*.ipa
+*.app
+*.app/
+*.syso
 *.test
 *.out
+
+# 打包过程中的临时文件
+build/linux/appimage/build/
+build/linux/appimage/*.AppImage
+build/linux/appimage/*.AppDir
+build/linux/appimage/*.AppDir/
+build/linux/appimage/linuxdeploy*.AppImage
+build/windows/nsis/*.exe
+build/windows/nsis/*.dll
+build/android/.gradle/
+build/android/.cxx/
+build/android/local.properties
+build/android/app/build/
 
 # 前端依赖与构建结果；生产包由 wails3 build 嵌入 frontend/dist
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/package-lock.json
+.pnpm-store
+.pnpm-store/
+frontend/.pnpm-store
+frontend/.pnpm-store/
 *.tsbuildinfo
 *.local
+
+# Python 脚本缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 环境变量与本地密钥
+.env
+.env.*
+!.env.example
+
+# 测试覆盖率
+coverage/
+*.coverprofile
 
 # 日志
 *.log

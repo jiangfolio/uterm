@@ -7,11 +7,11 @@
 		"0409": {
 			"FileVersion": "0.1.0",
 			"ProductVersion": "0.1.0",
-			"CompanyName": "My Company",
-			"FileDescription": "Cross-platform SSH client",
-			"LegalCopyright": "© 2026, My Company",
+			"CompanyName": "UTerm",
+			"FileDescription": "Desktop SSH terminal and file manager",
+			"LegalCopyright": "© 2026, UTerm",
 			"ProductName": "UTerm",
-			"Comments": "This is a comment"
+			"Comments": "Desktop SSH and SFTP client"
 		}
 	}
 }

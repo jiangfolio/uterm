@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted } from "vue";
 import { Events } from "@wailsio/runtime";
-import AppShell from "@/layouts/AppShell.vue";
-import SettingsView from "@/modules/settings/SettingsView.vue";
-import AboutView from "@/modules/about/AboutView.vue";
-import DialogView from "@/modules/dialog/DialogView.vue";
-import SftpView from "@/modules/sftp/SftpView.vue";
 import { useShortcuts } from "@/composables/useShortcuts";
 import { connectTerminalStream } from "@/services/terminalStream";
 import { confirmDialog } from "@/services/dialog";
 import { windowApi } from "@/services/api";
+import { revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
 import { useSettingsStore } from "@/stores/settings";
 import { i18n } from "@/i18n";
 import { useWindowStore } from "@/stores/window";
+
+const AppShell = defineAsyncComponent(() => import("@/layouts/AppShell.vue"));
+const SettingsView = defineAsyncComponent(() => import("@/modules/settings/SettingsView.vue"));
+const AboutView = defineAsyncComponent(() => import("@/modules/about/AboutView.vue"));
+const DialogView = defineAsyncComponent(() => import("@/modules/dialog/DialogView.vue"));
+const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"));
 
 const win = useWindowStore();
 const hosts = useHostsStore();
@@ -34,20 +36,29 @@ function eventData(ev: any) {
   return ev;
 }
 
+/** 主窗口空闲后预取其它窗口页面，缩短下次打开时间。 */
+function prefetchPanels() {
+  void import("@/modules/dialog/DialogView.vue");
+  void import("@/modules/settings/SettingsView.vue");
+  void import("@/modules/about/AboutView.vue");
+  void import("@/modules/sftp/SftpView.vue");
+  void import("@/modules/hosts/HostEditor.vue");
+  void import("@/modules/sftp/FileEditor.vue");
+  void import("@/modules/snippets/SnippetEditor.vue");
+}
+
 onMounted(async () => {
-  if (panel.value === "sftp") {
-    // 独立 SFTP 窗口只需要设置、主机和面板窗口信息
-    await Promise.all([win.bootstrapPanel(), settings.load(), hosts.load()]);
-    return;
-  }
   if (!isWorkspace.value) {
     return;
   }
   // 1. 初始化窗口、设置和主机数据
-  // 2. 连接终端流
-  // 3. 监听跨窗口事件
-  await Promise.all([win.bootstrap(), settings.load(), hosts.load()]);
+  // 2. 连接终端流并显示主窗口
+  // 3. 监听跨窗口事件，并预取辅助窗口页面
+  await Promise.all([win.bootstrap(), settings.load(), hosts.load(), import("@/layouts/AppShell.vue")]);
   connectTerminalStream();
+  await nextTick();
+  await revealCurrentWindow();
+  prefetchPanels();
   offs.push(Events.On("hosts:changed", () => hosts.load()));
   offs.push(Events.On("settings:changed", () => settings.load()));
   offs.push(Events.On("window:changed", () => win.bootstrap()));
@@ -100,8 +111,10 @@ onUnmounted(() => {
 }
 .toast {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(420px, calc(100% - 32px));
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   padding: 8px 12px;

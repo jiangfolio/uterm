@@ -25,7 +25,7 @@
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.uterm"
+                Id="cn.jiangbyte.uterm"
                 Description="Cross-platform SSH client"
                 DisplayName="UTerm"
                 ExecutableName="uterm"

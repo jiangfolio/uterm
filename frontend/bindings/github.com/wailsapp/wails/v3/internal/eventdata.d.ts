@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as agent$0 from "../../../../../uterm/internal/agent/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as session$0 from "../../../../../uterm/internal/session/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,10 +21,13 @@ import type * as window$0 from "../../../../../uterm/internal/window/models.js";
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "agent:config": boolean;
+            "agent:event": agent$0.Event;
             "dialog:refresh": string;
             "dialog:result": window$0.DialogResult;
             "hostkey:prompt": session$0.HostKeyPrompt;
             "hosts:changed": boolean;
+            "panel:show": string;
             "session:closed": { [_ in string]?: string } | null;
             "settings:changed": settings$0.Values;
             "sftp:connect": string;

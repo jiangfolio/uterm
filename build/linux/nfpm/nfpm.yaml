@@ -7,18 +7,18 @@ name: "uterm"
 arch: ${GOARCH}
 platform: "linux"
 version: "0.1.0"
-section: "default"
-priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "Cross-platform SSH client"
-vendor: "My Company"
-homepage: "https://wails.io"
-license: "MIT"
+section: "net"
+priority: "optional"
+maintainer: "UTerm <uterm@localhost>"
+description: "Desktop SSH terminal and file manager"
+vendor: "UTerm"
+homepage: "https://github.com/jiangfolio/uterm"
+license: "GPL-3.0"
 release: "1"
 
 contents:
   - src: "./bin/uterm"
-    dst: "/usr/local/bin/uterm"
+    dst: "/usr/bin/uterm"
 
   - src: "./build/linux/icons/16x16.png"
     dst: "/usr/share/icons/hicolor/16x16/apps/uterm.png"
