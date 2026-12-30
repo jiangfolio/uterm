@@ -28,25 +28,25 @@ English | [简体中文](./README.zh-CN.md)
 
 ## Screenshots
 
-Hosts
+| Hosts | Files |
+| --- | --- |
+| ![Hosts](docs/screenshots/hosts.png) | ![Files](docs/screenshots/sftp.png) |
 
-![Hosts](docs/screenshots/hosts.png)
+| Snippets | Terminal |
+| --- | --- |
+| ![Snippets](docs/screenshots/snippets.png) | ![Terminal](docs/screenshots/terminal.png) |
 
-File transfer
+| Terminal with SFTP | Terminal snippets |
+| --- | --- |
+| ![Terminal with SFTP split](docs/screenshots/terminal-sftp.png) | ![Terminal snippets](docs/screenshots/terminal-snippets.png) |
 
-![Files](docs/screenshots/sftp.png)
+| Agent | Appearance |
+| --- | --- |
+| ![Agent panel](docs/screenshots/terminal-agent.png) | ![Appearance settings](docs/screenshots/settings-appearance.png) |
 
-Snippets
-
-![Snippets](docs/screenshots/snippets.png)
-
-Manage files beside the terminal
-
-![Terminal with SFTP split](docs/screenshots/terminal-sftp.png)
-
-Run snippets from the terminal sidebar
-
-![Terminal snippets](docs/screenshots/terminal-snippets.png)
+| Agent settings | |
+| --- | --- |
+| ![Agent settings](docs/screenshots/settings-agent.png) | |
 
 ## Download
 

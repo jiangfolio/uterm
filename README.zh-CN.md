@@ -28,25 +28,25 @@
 
 ## 界面预览
 
-主机一览
+| 主机 | 文件 |
+| --- | --- |
+| ![主机](docs/screenshots/hosts.png) | ![文件](docs/screenshots/sftp.png) |
 
-![主机](docs/screenshots/hosts.png)
+| 脚本片段 | 终端 |
+| --- | --- |
+| ![脚本片段](docs/screenshots/snippets.png) | ![终端](docs/screenshots/terminal.png) |
 
-文件传输
+| 终端与 SFTP 分栏 | 终端右侧脚本 |
+| --- | --- |
+| ![终端与 SFTP 分栏](docs/screenshots/terminal-sftp.png) | ![终端右侧脚本片段](docs/screenshots/terminal-snippets.png) |
 
-![文件](docs/screenshots/sftp.png)
+| Agent | 外观设置 |
+| --- | --- |
+| ![Agent 面板](docs/screenshots/terminal-agent.png) | ![外观设置](docs/screenshots/settings-appearance.png) |
 
-脚本片段
-
-![脚本片段](docs/screenshots/snippets.png)
-
-终端旁边直接管文件
-
-![终端与 SFTP 分栏](docs/screenshots/terminal-sftp.png)
-
-终端右侧随时调用脚本
-
-![终端右侧脚本片段](docs/screenshots/terminal-snippets.png)
+| Agent 设置 | |
+| --- | --- |
+| ![Agent 设置](docs/screenshots/settings-agent.png) | |
 
 ## 下载
 

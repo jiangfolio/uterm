@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta
+      name="description"
+      content="UTerm is a desktop SSH terminal and file manager for Linux, macOS, and Windows."
+    />
+    <title>UTerm — Desktop SSH Client</title>
+    <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <noscript>
+      <style>
+        .reveal { opacity: 1; transform: none; }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <!-- 顶部导航：品牌、锚点、语言切换、下载入口 -->
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="#top">
+          <img src="./assets/appicon.png" alt="" width="32" height="32" />
+          <span>UTerm</span>
+        </a>
+        <nav class="nav" id="site-nav" aria-label="Primary">
+          <a href="#features" data-i18n="nav.features">Features</a>
+          <a href="#security" data-i18n="nav.security">Security</a>
+          <a
+            href="https://github.com/jiangbyte/uterm/releases"
+            rel="noopener noreferrer"
+            data-i18n="nav.download"
+            >Download</a
+          >
+          <a href="#faq" data-i18n="nav.faq">FAQ</a>
+        </nav>
+        <div class="header-actions">
+          <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch language">
+            中文
+          </button>
+          <a
+            class="btn btn-primary"
+            href="https://github.com/jiangbyte/uterm/releases"
+            rel="noopener noreferrer"
+            data-i18n="nav.cta"
+            >Download</a
+          >
+          <button
+            class="menu-toggle"
+            type="button"
+            id="menu-toggle"
+            aria-expanded="false"
+            aria-controls="site-nav"
+            aria-label="Open menu"
+          >
+            <span></span>
+            <span></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- 首屏：产品定位、平台入口、主截图 -->
+      <section class="hero">
+        <div class="wrap hero-inner">
+          <p class="eyebrow reveal" data-i18n="hero.eyebrow">Linux · macOS · Windows</p>
+          <h1 class="reveal" data-i18n="hero.title">Desktop SSH Client</h1>
+          <p class="hero-lead reveal" data-i18n="hero.lead">
+            Hosts, terminal, SFTP, snippets, and an Agent panel in one window.
+          </p>
+          <div class="hero-actions reveal">
+            <a
+              class="btn btn-primary btn-lg"
+              href="https://github.com/jiangbyte/uterm/releases"
+              rel="noopener noreferrer"
+              data-i18n="hero.cta"
+              >Download UTerm</a
+            >
+            <a class="btn btn-ghost btn-lg" href="#features" data-i18n="hero.secondary"
+              >See features</a
+            >
+          </div>
+          <div class="platforms reveal" aria-label="Platforms">
+            <a href="https://github.com/jiangbyte/uterm/releases" rel="noopener noreferrer">macOS</a>
+            <a href="https://github.com/jiangbyte/uterm/releases" rel="noopener noreferrer">Windows</a>
+            <a href="https://github.com/jiangbyte/uterm/releases" rel="noopener noreferrer">Linux</a>
+          </div>
+          <figure class="hero-shot reveal">
+            <img
+              src="./assets/screenshots/terminal-agent.png"
+              alt="UTerm terminal with Agent panel"
+              width="1024"
+              height="554"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <!-- 能力概览：对应 README 中的主机、终端、文件、片段、Agent -->
+      <section class="section" id="features">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2 data-i18n="features.title">Built to keep you in the session</h2>
+            <p data-i18n="features.lead">
+              Save a host once, then connect, move files, and run the commands you already trust.
+            </p>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card reveal">
+              <h3 data-i18n="features.hosts.title">Connect with one click</h3>
+              <p data-i18n="features.hosts.body">
+                Group and search saved hosts, or import them from the local SSH config. Passwords, private keys, and SSH Agent are supported.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <h3 data-i18n="features.terminal.title">Tabbed terminal</h3>
+              <p data-i18n="features.terminal.body">
+                SSH and local shells open in tabs, and a session can be detached into its own window. Font family and size stay adjustable.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <h3 data-i18n="features.sftp.title">SFTP beside the shell</h3>
+              <p data-i18n="features.sftp.body">
+                Dual-pane file transfer with upload, download, and text editing. Transfers are hashed before and after copy.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <h3 data-i18n="features.snippets.title">Snippets on hand</h3>
+              <p data-i18n="features.snippets.body">
+                Save frequently used commands, then run them immediately or insert them into the current terminal.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <h3 data-i18n="features.agent.title">Agent with confirmation</h3>
+              <p data-i18n="features.agent.body">
+                The right-side panel continues troubleshooting from the current terminal. Commands wait for confirmation before they run.
+              </p>
+            </article>
+            <article class="feature-card reveal">
+              <h3 data-i18n="features.local.title">Works without an account</h3>
+              <p data-i18n="features.local.body">
+                Hosts and credentials stay on this machine. Install from GitHub Releases and connect directly over SSH.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 界面预览：切换最新产品截图 -->
+      <section class="section section-muted" id="preview">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2 data-i18n="preview.title">A workspace that stays out of the way</h2>
+            <p data-i18n="preview.lead">Hosts, files, snippets, and the terminal share the same window.</p>
+          </div>
+          <div class="preview-tabs reveal" role="tablist" aria-label="Screenshots">
+            <button class="preview-tab is-active" type="button" role="tab" aria-selected="true" data-shot="hosts" data-i18n="preview.hosts">Hosts</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="sftp" data-i18n="preview.sftp">Files</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="snippets" data-i18n="preview.snippets">Snippets</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="terminal" data-i18n="preview.terminal">Terminal</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="terminal-sftp" data-i18n="preview.split">Terminal + SFTP</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="terminal-snippets" data-i18n="preview.side">Terminal snippets</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="terminal-agent" data-i18n="preview.agent">Agent</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="settings-appearance" data-i18n="preview.appearance">Appearance</button>
+            <button class="preview-tab" type="button" role="tab" aria-selected="false" data-shot="settings-agent" data-i18n="preview.agentSettings">Agent settings</button>
+          </div>
+          <figure class="preview-frame reveal">
+            <img
+              id="preview-image"
+              src="./assets/screenshots/hosts.png"
+              alt="UTerm hosts"
+              width="1024"
+              height="554"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <!-- 分栏说明：终端旁直接管理文件与脚本 -->
+      <section class="section">
+        <div class="wrap split">
+          <div class="reveal">
+            <h2 data-i18n="split.title">Manage files without leaving the terminal</h2>
+            <p data-i18n="split.body">
+              Open SFTP under the session, browse local and remote panes, and keep hidden files independently visible. Snippets can stay in the sidebar while you type.
+            </p>
+            <a
+              class="btn btn-primary"
+              href="https://github.com/jiangbyte/uterm/releases"
+              rel="noopener noreferrer"
+              data-i18n="split.cta"
+              >Get the installer</a
+            >
+          </div>
+          <figure class="shot-card reveal">
+            <img
+              src="./assets/screenshots/terminal-sftp.png"
+              alt="UTerm terminal with SFTP split"
+              width="1024"
+              height="554"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <!-- 安全：只写当前产品真实具备的本地加密与指纹核对 -->
+      <section class="section section-muted" id="security">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2 data-i18n="security.title">Local, direct, and confirmable</h2>
+            <p data-i18n="security.lead">UTerm keeps connection data on your machine and asks before Agent commands run.</p>
+          </div>
+          <div class="security-grid">
+            <article class="reveal">
+              <h3 data-i18n="security.vault.title">Encrypted local vault</h3>
+              <p data-i18n="security.vault.body">Passwords and private keys are stored in a local AES-GCM vault, not in a cloud account.</p>
+            </article>
+            <article class="reveal">
+              <h3 data-i18n="security.fingerprint.title">Host fingerprint check</h3>
+              <p data-i18n="security.fingerprint.body">The first connection verifies the host fingerprint. A later mismatch is treated as a risk and rejected.</p>
+            </article>
+            <article class="reveal">
+              <h3 data-i18n="security.direct.title">Direct SSH</h3>
+              <p data-i18n="security.direct.body">Sessions connect to your servers directly. There is no required proxy, sync service, or sign-in.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 下载区：三个平台入口都指向 GitHub Releases -->
+      <section class="section" id="download">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <h2 data-i18n="download.title">Download UTerm</h2>
+            <p data-i18n="download.lead">Installers for Linux, Windows, and macOS are published on GitHub Releases.</p>
+          </div>
+          <div class="download-grid">
+            <article class="download-card reveal">
+              <h3>Linux</h3>
+              <p data-i18n="download.linux">.deb and .rpm for amd64 and arm64</p>
+              <a
+                class="btn btn-primary"
+                href="https://github.com/jiangbyte/uterm/releases"
+                rel="noopener noreferrer"
+                data-i18n="download.cta"
+                >Open Releases</a
+              >
+            </article>
+            <article class="download-card reveal">
+              <h3>Windows</h3>
+              <p data-i18n="download.windows">Installer for amd64 and arm64</p>
+              <a
+                class="btn btn-primary"
+                href="https://github.com/jiangbyte/uterm/releases"
+                rel="noopener noreferrer"
+                data-i18n="download.cta"
+                >Open Releases</a
+              >
+            </article>
+            <article class="download-card reveal">
+              <h3>macOS</h3>
+              <p data-i18n="download.macos">Universal disk image</p>
+              <a
+                class="btn btn-primary"
+                href="https://github.com/jiangbyte/uterm/releases"
+                rel="noopener noreferrer"
+                data-i18n="download.cta"
+                >Open Releases</a
+              >
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 常见问题 -->
+      <section class="section section-muted" id="faq">
+        <div class="wrap narrow">
+          <div class="section-head reveal">
+            <h2 data-i18n="faq.title">Frequently asked questions</h2>
+          </div>
+          <div class="faq-list">
+            <details class="reveal">
+              <summary data-i18n="faq.q1">Is UTerm free?</summary>
+              <p data-i18n="faq.a1">Yes. UTerm is open source under the GNU GPL v3. Download the installer from GitHub Releases.</p>
+            </details>
+            <details class="reveal">
+              <summary data-i18n="faq.q2">Do I need an account?</summary>
+              <p data-i18n="faq.a2">No. Hosts, snippets, and credentials stay on the local machine.</p>
+            </details>
+            <details class="reveal">
+              <summary data-i18n="faq.q3">Which authentication methods are supported?</summary>
+              <p data-i18n="faq.a3">Password, private key, and SSH Agent. The first connection verifies the host fingerprint.</p>
+            </details>
+            <details class="reveal">
+              <summary data-i18n="faq.q4">Does UTerm include file transfer?</summary>
+              <p data-i18n="faq.a4">Yes. Dual-pane SFTP supports upload, download, text editing, and hash verification around each transfer.</p>
+            </details>
+            <details class="reveal">
+              <summary data-i18n="faq.q5">Which systems are supported?</summary>
+              <p data-i18n="faq.a5">Linux amd64 and arm64, Windows amd64 and arm64, and macOS as a universal disk image.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 页脚：许可证与 Releases 入口 -->
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <div class="brand">
+          <img src="./assets/appicon.png" alt="" width="28" height="28" />
+          <span>UTerm</span>
+        </div>
+        <p data-i18n="footer.copy">Desktop SSH terminal and file manager. GPL-3.0.</p>
+        <div class="footer-links">
+          <a href="https://github.com/jiangbyte/uterm/releases" rel="noopener noreferrer" data-i18n="footer.releases">GitHub Releases</a>
+          <a href="https://github.com/jiangbyte/uterm" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./main.js"></script>
+  </body>
+</html>
