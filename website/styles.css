@@ -216,6 +216,10 @@ summary {
   stroke-linejoin: round;
 }
 
+.lang-toggle .icon-globe {
+  color: #2563eb;
+}
+
 .lang-options {
   position: absolute;
   top: calc(100% + 8px);
@@ -474,6 +478,19 @@ html[lang="zh-CN"] .hero h1 {
   height: 17px;
 }
 
+/* 系统图标保留对应品牌色，不跟随页面黑白主题染色 */
+.platform-icon.macos {
+  color: #1c1c1e;
+}
+
+.platform-icon.windows {
+  color: #0078d4;
+}
+
+.platform-icon.linux {
+  color: #1c1c1e;
+}
+
 .platforms a:hover {
   color: var(--text);
   text-decoration: underline;
@@ -594,6 +611,74 @@ html[lang="zh-CN"] .section h2 {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* 卡片图标按功能使用对应色彩，给黑白页面做点缀 */
+.card-icon.agent,
+.card-icon.eino {
+  color: #7c3aed;
+  background: #f5f0ff;
+  border-color: #e4d7ff;
+}
+
+.card-icon.host {
+  color: #0f766e;
+  background: #ecfdf8;
+  border-color: #b7e4dc;
+}
+
+.card-icon.terminal {
+  color: #15803d;
+  background: #ecfdf3;
+  border-color: #bbf0cf;
+}
+
+.card-icon.folder {
+  color: #c2410c;
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.card-icon.code {
+  color: #4338ca;
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+
+.card-icon.shield {
+  color: #047857;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.card-icon.lock {
+  color: #b45309;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.card-icon.fingerprint {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.card-icon.link {
+  color: #0e7490;
+  background: #ecfeff;
+  border-color: #a5f3fc;
+}
+
+.card-icon.vue {
+  color: #2f9e6b;
+  background: #eefaf4;
+  border-color: #b7ebd4;
+}
+
+.card-icon.wails {
+  color: #0891b2;
+  background: #ecfbff;
+  border-color: #b6e9f7;
 }
 
 .feature-card h3,
@@ -747,9 +832,9 @@ html[lang="zh-CN"] .section h2 {
   align-items: center;
   justify-content: center;
   flex: none;
-  border: 1px solid var(--border);
+  border: 1px solid #e6e6e6;
   border-radius: 8px;
-  background: var(--bg-muted);
+  background: #f4f4f5;
 }
 
 .download-heading .platform-icon {
