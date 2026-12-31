@@ -10,11 +10,17 @@ const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"
 const TerminalView = defineAsyncComponent(() => import("@/modules/terminal/TerminalView.vue"));
 const NewTabView = defineAsyncComponent(() => import("@/modules/newtab/NewTabView.vue"));
 const SnippetsView = defineAsyncComponent(() => import("@/modules/snippets/SnippetsView.vue"));
+const SettingsView = defineAsyncComponent(() => import("@/modules/settings/SettingsView.vue"));
+const AboutView = defineAsyncComponent(() => import("@/modules/about/AboutView.vue"));
+import TransferCenter from "@/modules/sftp/TransferCenter.vue";
 import { useI18n } from "vue-i18n";
+import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
 
 const win = useWindowStore();
+const transfer = useTransferStore();
 const { t } = useI18n();
+transfer.listen();
 const contentEl = ref<HTMLElement | null>(null);
 const sftpDock = ref(false);
 const dockHeight = ref(readDockHeight());
@@ -99,7 +105,7 @@ function resetDockSplit() {
 <template>
   <div class="shell">
     <div class="body">
-      <SideRail />
+      <SideRail v-if="win.workspace" />
       <div class="workspace">
         <TabBar />
         <main
@@ -111,6 +117,8 @@ function resetDockSplit() {
             <HostsView v-if="win.activeTab?.kind === 'vaults'" />
             <SftpView v-else-if="win.activeTab?.kind === 'sftp'" />
             <SnippetsView v-else-if="win.activeTab?.kind === 'snippets'" />
+            <SettingsView v-else-if="win.activeTab?.kind === 'settings'" />
+            <AboutView v-else-if="win.activeTab?.kind === 'about'" />
             <NewTabView v-else-if="win.activeTab?.kind === 'newtab'" />
             <ConnectingView v-if="connectingTab" :tab="connectingTab" />
             <TerminalView
@@ -140,6 +148,7 @@ function resetDockSplit() {
       <RightRail v-if="isTerminal" :sftp-open="sftpDock" @toggle-sftp="toggleSftpDock" />
     </div>
     <div v-if="win.toast" class="toast">{{ win.toast }}</div>
+    <TransferCenter />
   </div>
 </template>
 

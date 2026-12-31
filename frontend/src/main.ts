@@ -5,7 +5,7 @@ import { i18n } from "./i18n";
 import "./styles/index.scss";
 
 const panel = new URLSearchParams(window.location.search).get("panel") || "";
-const background = panel ? "#ffffff" : "#121418";
+const background = panel ? "#f4f4f5" : "#f4f4f5";
 document.documentElement.style.background = background;
 document.body.style.background = background;
 

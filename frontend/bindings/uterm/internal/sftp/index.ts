@@ -8,5 +8,6 @@ export {
 
 export type {
     FileContent,
-    FileEntry
+    FileEntry,
+    TransferJob
 } from "./models.js";

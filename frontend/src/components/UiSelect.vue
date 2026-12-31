@@ -106,7 +106,7 @@ onUnmounted(() => {
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--text);
-  border-radius: $radius-sm;
+  border-radius: 10px;
   padding: 8px 10px;
   text-align: left;
 }
@@ -158,7 +158,7 @@ onUnmounted(() => {
 }
 .ui-select-menu li.active {
   background: var(--bg-active);
-  color: var(--accent);
+  color: var(--text);
 }
 .disabled {
   opacity: 0.55;

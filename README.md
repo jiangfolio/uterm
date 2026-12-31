@@ -90,4 +90,4 @@ Linux requires GTK 4 and WebKitGTK 6. If the development packages are missing, `
 
 ## License
 
-This project is licensed under the [GNU General Public License v3.0](./LICENSE).
+This project is licensed under the [Apache License 2.0](./LICENSE).

@@ -13,7 +13,7 @@ const tearing = ref<{ tab: any; x: number; y: number } | null>(null);
 const menu = ref<any>(null);
 
 async function detachTab(tab: any) {
-  if (!tab || tab.kind === "vaults" || (tab.kind === "terminal" && !tab.session_id)) {
+  if (!tab || tab.kind !== "terminal" || !tab.session_id) {
     return;
   }
   try {
@@ -69,6 +69,8 @@ function tabTitle(tab: any) {
   if (tab.kind === "vaults") return t("tab.hosts");
   if (tab.kind === "sftp") return t("tab.sftp");
   if (tab.kind === "snippets") return t("tab.snippets");
+  if (tab.kind === "settings") return t("tab.settings");
+  if (tab.kind === "about") return t("tab.about");
   if (tab.kind === "newtab") return t("tab.newTab");
   return tab.title;
 }
@@ -130,7 +132,7 @@ async function onTabMenu(action: string) {
         <i v-if="tab.kind !== 'vaults'" @click.stop="win.closeTab(tab.id)"><UiIcon :icon="X" :size="12" /></i>
       </button>
     </div>
-    <button class="plus" type="button" :title="t('tab.newTab')" @click="win.openNewTab()">
+    <button v-if="win.workspace" class="plus" type="button" :title="t('tab.newTab')" @click="win.openNewTab()">
       <UiIcon :icon="Plus" :size="14" />
     </button>
     <ContextMenu
@@ -152,8 +154,8 @@ async function onTabMenu(action: string) {
   align-items: center;
   gap: 4px;
   padding: 0 8px;
-  background: var(--bg-muted);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  border-bottom: 0;
   user-select: none;
 }
 .tabs {
@@ -181,7 +183,7 @@ async function onTabMenu(action: string) {
   max-width: 180px;
   flex: 0 0 auto;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--text-muted);
   touch-action: none;
 }

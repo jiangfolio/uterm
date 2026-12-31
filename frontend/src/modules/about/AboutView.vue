@@ -12,16 +12,21 @@ import { useWindowStore } from "@/stores/window";
 const settings = useSettingsStore();
 const win = useWindowStore();
 const { t } = useI18n();
+const panelWindow = new URLSearchParams(window.location.search).get("panel") === "about";
 let offShow: (() => void) | null = null;
 
 onMounted(async () => {
-  await Promise.all([settings.load(), win.bootstrapPanel()]);
-  await revealCurrentWindow();
-  offShow = onPanelShow((name) => {
-    if (!name || name === "about") {
-      void settings.load();
-    }
-  });
+  if (panelWindow) {
+    await Promise.all([settings.load(), win.bootstrapPanel()]);
+    await revealCurrentWindow();
+    offShow = onPanelShow((name) => {
+      if (!name || name === "about") {
+        void settings.load();
+      }
+    });
+    return;
+  }
+  await settings.load();
 });
 
 onUnmounted(() => {
@@ -38,8 +43,16 @@ function openRepo(url: string) {
   void Browser.OpenURL(url);
 }
 
-function close() {
-  void hidePanelWindow();
+/** 独立关于窗口点确定后隐藏；主窗口页关掉关于标签。 */
+async function close() {
+  if (panelWindow) {
+    void hidePanelWindow();
+    return;
+  }
+  const tab = win.tabs.find((item) => item.kind === "about");
+  if (tab) {
+    await win.closeTab(tab.id);
+  }
 }
 </script>
 
@@ -64,7 +77,7 @@ function close() {
         <img :src="sponsorQr" :alt="t('about.sponsor')" />
       </section>
     </div>
-    <div class="footer">
+    <div v-if="panelWindow" class="footer">
       <UiButton variant="primary" @click="close">{{ t("dialog.ok") }}</UiButton>
     </div>
   </div>
@@ -134,7 +147,7 @@ function close() {
   font-size: 16px;
 }
 .sponsor img {
-  width: min(240px, 100%);
+  width: min(160px, 100%);
   height: auto;
   border-radius: $radius-sm;
 }
@@ -143,7 +156,7 @@ function close() {
   display: flex;
   justify-content: flex-end;
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
+  border-top: 0;
   background: var(--bg);
 }
 </style>

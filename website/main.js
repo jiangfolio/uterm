@@ -91,7 +91,7 @@ const copy = {
     "faq.title": "Frequently asked questions",
     "faq.q1": "Is UTerm free?",
     "faq.a1":
-      "Yes. UTerm is open source under the GNU GPL v3. All features are available without a trial, subscription, or paid tier.",
+      "Yes. UTerm is open source under the Apache License 2.0. All features are available without a trial, subscription, or paid tier.",
     "faq.q2": "Do I need an account?",
     "faq.a2": "No. Hosts, snippets, and credentials stay on the local machine.",
     "faq.q3": "Is UTerm cross-platform?",
@@ -112,10 +112,10 @@ const copy = {
     "footer.resources": "Resources",
     "footer.links.source": "Source code",
     "footer.links.releases": "GitHub Releases",
-    "footer.links.license": "GPL-3.0 license",
+    "footer.links.license": "Apache-2.0 license",
     "footer.links.faq": "FAQ",
     "footer.platforms": "Platforms",
-    "footer.note": "Free and open source · GPL-3.0",
+    "footer.note": "Free and open source · Apache-2.0",
   },
   zh: {
     title: "UTerm — 免费桌面 SSH 工作台",
@@ -188,7 +188,7 @@ const copy = {
     "download.cta": "打开 Releases",
     "faq.title": "常见问题",
     "faq.q1": "UTerm 免费吗？",
-    "faq.a1": "免费。UTerm 以 GNU GPL v3 开源，所有功能直接可用，没有试用期、订阅或付费版本。",
+    "faq.a1": "免费。UTerm 以 Apache License 2.0 开源，所有功能直接可用，没有试用期、订阅或付费版本。",
     "faq.q2": "需要注册账号吗？",
     "faq.a2": "不需要。主机、脚本片段和凭据都保存在本机。",
     "faq.q3": "UTerm 支持跨平台吗？",
@@ -206,10 +206,10 @@ const copy = {
     "footer.resources": "资源",
     "footer.links.source": "源代码",
     "footer.links.releases": "GitHub Releases",
-    "footer.links.license": "GPL-3.0 许可证",
+    "footer.links.license": "Apache-2.0 许可证",
     "footer.links.faq": "常见问题",
     "footer.platforms": "平台",
-    "footer.note": "免费开源 · GPL-3.0",
+    "footer.note": "免费开源 · Apache-2.0",
   },
 };
 

@@ -13,7 +13,7 @@ maintainer: "UTerm <uterm@localhost>"
 description: "Desktop SSH terminal and file manager"
 vendor: "UTerm"
 homepage: "https://github.com/jiangfolio/uterm"
-license: "GPL-3.0"
+license: "Apache-2.0"
 release: "1"
 
 contents:

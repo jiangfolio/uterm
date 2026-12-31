@@ -53,6 +53,7 @@ type HistoryItem struct {
 type ChatRequest struct {
 	SessionID string        `json:"session_id"`
 	ModelID   string        `json:"model_id"`
+	Mode      string        `json:"mode"`
 	Input     string        `json:"input"`
 	History   []HistoryItem `json:"history"`
 }
@@ -118,6 +119,18 @@ func (s *Service) emit(ev Event) {
 	}
 }
 
+// commandPolicy 读取当前危险命令配置，供执行前判断是否需要确认。
+func (s *Service) commandPolicy() commandPolicy {
+	if s == nil {
+		return defaultCommandPolicy()
+	}
+	cfg, err := loadStored(s.store)
+	if err != nil {
+		return defaultCommandPolicy()
+	}
+	return policyFromConfig(cfg)
+}
+
 // GetConfig 读取 Agent 配置，不返回 API Key 明文。
 func (s *Service) GetConfig() (Config, error) {
 	item, err := loadStored(s.store)
@@ -141,12 +154,14 @@ func (s *Service) SaveConfig(req SaveRequest) (Config, error) {
 		return Config{}, err
 	}
 	next := storedConfig{
-		Provider:       normalized.Provider,
-		BaseURL:        normalized.BaseURL,
-		APIKeyCipher:   current.APIKeyCipher,
-		Models:         normalized.Models,
-		CurrentModelID: normalized.CurrentModelID,
-		MCPServers:     normalized.MCPServers,
+		Provider:        normalized.Provider,
+		BaseURL:         normalized.BaseURL,
+		APIKeyCipher:    current.APIKeyCipher,
+		Models:          normalized.Models,
+		CurrentModelID:  normalized.CurrentModelID,
+		MCPServers:      normalized.MCPServers,
+		DangerCommands:  normalized.DangerCommands,
+		ExtremeCommands: normalized.ExtremeCommands,
 	}
 	if normalized.APIKey != "" {
 		if s.vault == nil {
@@ -235,7 +250,7 @@ func (s *Service) ChatStream(req ChatRequest) (string, error) {
 	s.mu.Lock()
 	s.chats[chatID] = &chatRun{cancel: cancel}
 	s.mu.Unlock()
-	go s.runChat(ctx, chatID, req.SessionID, input, req.History, cfg)
+	go s.runChat(ctx, chatID, req.SessionID, normalizeMode(req.Mode), input, req.History, cfg)
 	return chatID, nil
 }
 
@@ -339,7 +354,7 @@ func (s *Service) cancelAllChats() {
 	}
 }
 
-func (s *Service) runChat(ctx context.Context, chatID, sessionID, input string, history []HistoryItem, cfg storedConfig) {
+func (s *Service) runChat(ctx context.Context, chatID, sessionID, mode, input string, history []HistoryItem, cfg storedConfig) {
 	defer s.finishChat(chatID)
 	apiKey, err := decryptAPIKey(s.vault, cfg.APIKeyCipher)
 	if err != nil {
@@ -358,7 +373,7 @@ func (s *Service) runChat(ctx context.Context, chatID, sessionID, input string, 
 	}
 	defer bundle.close()
 
-	tools := append([]tool.BaseTool{}, newBuiltinTools(s, chatID, sessionID)...)
+	tools := append([]tool.BaseTool{}, newBuiltinTools(s, chatID, sessionID, mode)...)
 	tools = append(tools, bundle.tools...)
 	seenCalls := map[string]struct{}{}
 	var seenMu sync.Mutex
@@ -407,7 +422,7 @@ func (s *Service) runChat(ctx context.Context, chatID, sessionID, input string, 
 		return
 	}
 
-	messages := buildMessages(cfg, history, input)
+	messages := buildMessages(cfg, history, input, mode)
 	opt, future := react.WithMessageFuture()
 	trace := &runTrace{}
 	// agent.Stream 会跑完整轮 ReAct，工具确认期间不会返回；必须并行消费 MessageFuture
@@ -671,13 +686,14 @@ func drainStream(stream *schema.StreamReader[*schema.Message]) {
 	}
 }
 
-func buildMessages(cfg storedConfig, history []HistoryItem, input string) []*schema.Message {
-	// 1. 始终使用内置系统提示词
+func buildMessages(cfg storedConfig, history []HistoryItem, input, mode string) []*schema.Message {
+	// 1. 按当前问答或代理模式写入系统提示词
 	// 2. 按上下文窗口从新到旧保留历史，给本轮回复留出输出额度
 	// 3. 追加当前用户输入
 	cfg = fillModelDefaults(cfg)
-	out := []*schema.Message{schema.SystemMessage(defaultSystemPrompt)}
-	history = trimHistory(cfg, history, input)
+	prompt := promptForMode(mode)
+	out := []*schema.Message{schema.SystemMessage(prompt)}
+	history = trimHistory(cfg, history, input, prompt)
 	for _, item := range history {
 		content := strings.TrimSpace(item.Content)
 		reasoning := strings.TrimSpace(item.Reasoning)
@@ -699,7 +715,7 @@ func buildMessages(cfg storedConfig, history []HistoryItem, input string) []*sch
 }
 
 // trimHistory 按上下文窗口裁掉过旧历史，避免超出模型窗口。
-func trimHistory(cfg storedConfig, history []HistoryItem, input string) []HistoryItem {
+func trimHistory(cfg storedConfig, history []HistoryItem, input, prompt string) []HistoryItem {
 	// 1. 先按条数上限截到最近若干轮
 	// 2. 估算系统提示词和当前输入占用
 	// 3. 从最近一条往前累加，超出窗口的旧消息丢弃
@@ -710,7 +726,7 @@ func trimHistory(cfg storedConfig, history []HistoryItem, input string) []Histor
 	if budget < 1024 {
 		budget = 1024
 	}
-	used := estimateTokens(defaultSystemPrompt) + estimateTokens(input)
+	used := estimateTokens(prompt) + estimateTokens(input)
 	if used >= budget {
 		return nil
 	}

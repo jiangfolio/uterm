@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { BotMessageSquare, Palette, Plug, Search, Terminal } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { hidePanelWindow, onPanelShow, revealCurrentWindow } from "@/services/panel";
 import UiButton from "@/components/UiButton.vue";
+import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
+import UiSegmented from "@/components/UiSegmented.vue";
 import UiSelect from "@/components/UiSelect.vue";
+import UiSwitch from "@/components/UiSwitch.vue";
 import { agentApi } from "@/services/api";
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
@@ -12,9 +16,12 @@ import { useWindowStore } from "@/stores/window";
 const settings = useSettingsStore();
 const win = useWindowStore();
 const { t } = useI18n();
+const panelWindow = new URLSearchParams(window.location.search).get("panel") === "settings";
+let settled = false;
 const form = reactive({ ...settings.values });
 const original = { ...settings.values };
 const section = reactive({ current: "appearance" });
+const query = ref("");
 const agentForm = reactive({
   preset: "openai",
   provider: "openai",
@@ -24,12 +31,36 @@ const agentForm = reactive({
   current_model_id: "",
   has_api_key: false,
   mcp_servers: [] as any[],
+  danger_commands_text: "",
+  extreme_commands_text: "",
 });
 const agentHint = ref("");
 const agentBusy = ref(false);
 const modelOptions = ref<any[]>([]);
 const maxModels = 32;
 let agentSnapshot: any = null;
+const languageOptions = computed(() => [
+  { value: "auto", label: t("settings.languageAuto") },
+  { value: "zh-CN", label: t("settings.languageZh") },
+  { value: "en", label: t("settings.languageEn") },
+]);
+const navItems = computed(() => [
+  { id: "appearance", label: t("settings.appearance"), icon: Palette },
+  { id: "terminal", label: t("settings.terminal"), icon: Terminal },
+  { id: "agent", label: t("settings.agent"), icon: BotMessageSquare },
+  { id: "mcp", label: t("settings.agentMcp"), icon: Plug },
+]);
+const visibleNav = computed(() => {
+  const keyword = String(query.value || "").trim().toLowerCase();
+  if (!keyword) {
+    return navItems.value;
+  }
+  return navItems.value.filter((item) => item.label.toLowerCase().includes(keyword));
+});
+const sectionTitle = computed(() => {
+  const current = navItems.value.find((item) => item.id === section.current);
+  return current?.label || t("settings.title");
+});
 const presetOptions = computed(() => [
   { value: "openai", label: t("settings.agentPresetOpenAI") },
   { value: "anthropic", label: t("settings.agentPresetAnthropic") },
@@ -39,28 +70,60 @@ const presetOptions = computed(() => [
 ]);
 
 async function hydrate() {
-  // 1. 加载外观设置和窗口信息
+  // 1. 主窗口页只拉配置；独立窗口还要补平台信息
   // 2. 同步表单
   // 3. 单独加载 Agent 配置，密钥不回填明文
-  await Promise.all([settings.load(), win.bootstrapPanel(), loadAgent()]);
+  if (panelWindow) {
+    await Promise.all([settings.load(), win.bootstrapPanel(), loadAgent()]);
+  } else {
+    await Promise.all([settings.load(), loadAgent()]);
+  }
   Object.assign(form, settings.values);
   Object.assign(original, settings.values);
+}
+
+/** 关闭设置：独立窗口隐藏，主窗口页则关掉对应标签。 */
+async function closePage() {
+  if (panelWindow) {
+    void hidePanelWindow();
+    return;
+  }
+  const tab = win.tabs.find((item) => item.kind === "settings");
+  if (tab) {
+    await win.closeTab(tab.id);
+  }
 }
 
 let offShow: (() => void) | null = null;
 
 onMounted(async () => {
   await hydrate();
-  await revealCurrentWindow();
-  offShow = onPanelShow((name) => {
-    if (!name || name === "settings") {
-      void hydrate();
-    }
-  });
+  if (panelWindow) {
+    await revealCurrentWindow();
+    offShow = onPanelShow((name) => {
+      if (!name || name === "settings") {
+        void hydrate();
+      }
+    });
+  }
 });
 
 onUnmounted(() => {
   offShow?.();
+  // 未保存就离开时撤回外观预览，避免语言和字号停在半成品状态
+  if (!settled) {
+    settings.preview(original);
+  }
+});
+
+watch(visibleNav, (items) => {
+  // 搜索后若当前分类被滤掉，切到第一条匹配项
+  if (!items.length) {
+    return;
+  }
+  if (!items.some((item) => item.id === section.current)) {
+    section.current = items[0].id;
+  }
 });
 
 watch(
@@ -267,7 +330,17 @@ function agentPayload() {
       thinking_level: item.thinking_level,
     })),
     mcp_servers: toMcpPayload(),
+    danger_commands: splitCommandRules(agentForm.danger_commands_text),
+    extreme_commands: splitCommandRules(agentForm.extreme_commands_text),
   };
+}
+
+/** 把设置里的多行命令规则拆成列表。 */
+function splitCommandRules(text: string) {
+  return String(text || "")
+    .split("\n")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 function inferPreset(provider: string, baseUrl: string) {
@@ -332,6 +405,8 @@ async function loadAgent() {
       .join("\n"),
     url: item.url || "",
   }));
+  agentForm.danger_commands_text = (cfg?.danger_commands || []).join("\n");
+  agentForm.extreme_commands_text = (cfg?.extreme_commands || []).join("\n");
   agentSnapshot = agentPayload();
 }
 
@@ -349,16 +424,22 @@ function cancel() {
   if (agentSnapshot) {
     void agentApi.SaveConfig(agentSnapshot);
   }
-  void hidePanelWindow();
+  settled = true;
+  void closePage();
 }
 
 async function save() {
+  // 1. 保存外观和 Agent 配置
+  // 2. 记下已落盘，避免离开页面时把预览撤回
+  // 3. 关闭设置页
   await settings.save({
     ...form,
     terminal_font_size: settings.clampFontSize(Number(form.terminal_font_size)),
   });
   await agentApi.SaveConfig(agentPayload());
-  void hidePanelWindow();
+  Object.assign(original, settings.values);
+  settled = true;
+  await closePage();
 }
 
 async function fetchModels() {
@@ -414,43 +495,53 @@ function onProviderOrUrlEdit() {
 <template>
   <div class="panel-shell">
     <div class="settings">
+      <!-- 左侧：搜索 + 图标分类 -->
       <aside>
-        <button type="button" :class="{ active: section.current === 'terminal' }" @click="section.current = 'terminal'">
-          {{ t("settings.terminal") }}
-        </button>
-        <button type="button" :class="{ active: section.current === 'appearance' }" @click="section.current = 'appearance'">
-          {{ t("settings.appearance") }}
-        </button>
-        <button type="button" :class="{ active: section.current === 'agent' }" @click="section.current = 'agent'">
-          {{ t("settings.agent") }}
+        <div class="search">
+          <UiIcon :icon="Search" :size="15" />
+          <UiInput v-model="query" :placeholder="t('settings.search')" />
+        </div>
+        <p v-if="!visibleNav.length" class="hint">{{ t("settings.searchEmpty") }}</p>
+        <button
+          v-for="item in visibleNav"
+          :key="item.id"
+          type="button"
+          :class="{ active: section.current === item.id }"
+          @click="section.current = item.id"
+        >
+          <UiIcon :icon="item.icon" :size="15" />
+          <span>{{ item.label }}</span>
         </button>
       </aside>
       <div class="panel">
+        <h1 v-if="visibleNav.length" class="section-title">{{ sectionTitle }}</h1>
         <template v-if="section.current === 'terminal'">
-          <label>{{ t("settings.fontSize") }}<UiInput v-model="form.terminal_font_size" type="number" /></label>
-          <label>{{ t("settings.fontFamily") }}<UiInput v-model="form.terminal_font" /></label>
+          <div class="setting-row">
+            <span>{{ t("settings.fontSize") }}</span>
+            <UiInput v-model="form.terminal_font_size" type="number" />
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.fontFamily") }}</span>
+            <UiInput v-model="form.terminal_font" />
+          </div>
         </template>
         <template v-else-if="section.current === 'appearance'">
-          <label>
-            {{ t("settings.language") }}
-            <UiSelect
-              v-model="form.language"
-              :options="[
-                { value: 'auto', label: t('settings.languageAuto') },
-                { value: 'zh-CN', label: t('settings.languageZh') },
-                { value: 'en', label: t('settings.languageEn') },
-              ]"
-            />
-          </label>
-          <label class="row"><input v-model="form.confirm_close" type="checkbox" /> {{ t("settings.confirmClose") }}</label>
+          <div class="setting-row">
+            <span>{{ t("settings.language") }}</span>
+            <UiSegmented v-model="form.language" :options="languageOptions" />
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.confirmClose") }}</span>
+            <UiSwitch v-model="form.confirm_close" />
+          </div>
         </template>
-        <template v-else>
-          <label>
-            {{ t("settings.agentPreset") }}
+        <template v-else-if="section.current === 'agent'">
+          <div class="setting-row">
+            <span>{{ t("settings.agentPreset") }}</span>
             <UiSelect :model-value="agentForm.preset" :options="presetOptions" @update:model-value="onPresetChange" />
-          </label>
-          <label>
-            {{ t("settings.agentProvider") }}
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.agentProvider") }}</span>
             <UiSelect
               v-model="agentForm.provider"
               :options="[
@@ -459,23 +550,23 @@ function onProviderOrUrlEdit() {
               ]"
               @update:model-value="onProviderOrUrlEdit"
             />
-          </label>
-          <label>
-            {{ t("settings.agentBaseUrl") }}
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.agentBaseUrl") }}</span>
             <UiInput
               v-model="agentForm.base_url"
               :placeholder="t('settings.agentBaseUrlHint')"
               @update:model-value="onProviderOrUrlEdit"
             />
-          </label>
-          <label>
-            {{ t("settings.agentApiKey") }}
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.agentApiKey") }}</span>
             <UiInput
               v-model="agentForm.api_key"
               type="password"
               :placeholder="agentForm.has_api_key ? t('settings.agentApiKeyKeep') : t('settings.agentApiKeyHint')"
             />
-          </label>
+          </div>
           <div class="model-field">
             <div class="model-head">
               <span>{{ t("settings.agentModel") }}</span>
@@ -511,16 +602,35 @@ function onProviderOrUrlEdit() {
               </div>
             </div>
           </div>
+          <div class="model-field">
+            <div class="model-head">
+              <span>{{ t("settings.agentDangerCommands") }}</span>
+            </div>
+            <p class="hint">{{ t("settings.agentDangerCommandsHint") }}</p>
+            <textarea v-model="agentForm.danger_commands_text" rows="8" :placeholder="t('settings.agentCommandRulesHint')" />
+          </div>
+          <div class="model-field">
+            <div class="model-head">
+              <span>{{ t("settings.agentExtremeCommands") }}</span>
+            </div>
+            <p class="hint">{{ t("settings.agentExtremeCommandsHint") }}</p>
+            <textarea v-model="agentForm.extreme_commands_text" rows="8" :placeholder="t('settings.agentCommandRulesHint')" />
+          </div>
           <div class="agent-actions">
             <span v-if="agentHint" class="hint">{{ agentHint }}</span>
           </div>
+        </template>
+        <template v-else-if="section.current === 'mcp'">
           <div class="mcp-head">
             <strong>{{ t("settings.agentMcp") }}</strong>
             <UiButton @click="addMcp">{{ t("settings.agentMcpAdd") }}</UiButton>
           </div>
           <p v-if="!agentForm.mcp_servers.length" class="hint">{{ t("settings.agentMcpEmpty") }}</p>
           <article v-for="(item, index) in agentForm.mcp_servers" :key="index" class="mcp-card">
-            <label class="row"><input v-model="item.enabled" type="checkbox" /> {{ t("settings.agentMcpEnabled") }}</label>
+            <div class="setting-row compact">
+              <span>{{ t("settings.agentMcpEnabled") }}</span>
+              <UiSwitch v-model="item.enabled" />
+            </div>
             <label>{{ t("settings.agentMcpName") }}<UiInput v-model="item.name" /></label>
             <label>
               {{ t("settings.agentMcpTransport") }}
@@ -566,46 +676,99 @@ function onProviderOrUrlEdit() {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px 1fr;
+  grid-template-columns: 220px 1fr;
 }
 aside {
-  border-right: 1px solid var(--border);
-  padding: 12px;
+  padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  background: var(--bg-sidebar);
+  overflow: auto;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  box-shadow: var(--card-shadow);
+}
+.search :deep(.ui-input) {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding-left: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 aside button {
   border: 0;
   background: transparent;
   text-align: left;
   padding: 8px 10px;
-  border-radius: $radius-sm;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
 }
 aside button:hover {
   background: var(--bg-hover);
+  color: var(--text);
 }
 aside button:active {
   background: var(--bg-press);
 }
 aside button.active {
   background: var(--bg-active);
+  color: var(--text);
 }
 .panel {
-  padding: 16px;
+  padding: 22px 32px 28px;
   display: grid;
-  gap: 12px;
+  gap: 0;
   align-content: start;
   overflow: auto;
+  background: var(--bg);
+}
+.section-title {
+  margin: 0 0 10px;
+  font-size: 22px;
+  font-weight: 650;
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.setting-row > span {
+  flex: 1;
+  min-width: 0;
+}
+.setting-row :deep(.ui-input),
+.setting-row :deep(.ui-select) {
+  width: min(320px, 52%);
+  flex-shrink: 0;
+}
+.setting-row.compact {
+  border-bottom: 0;
+  min-height: 36px;
+  padding: 0;
 }
 label {
   display: grid;
   gap: 6px;
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .footer {
   flex-shrink: 0;
@@ -613,7 +776,7 @@ label {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
+  border-top: 0;
   background: var(--bg);
 }
 textarea {
@@ -639,6 +802,7 @@ textarea:focus {
 .model-field {
   display: grid;
   gap: 6px;
+  margin-top: 16px;
 }
 .model-head {
   justify-content: space-between;
@@ -653,9 +817,10 @@ textarea:focus {
   display: grid;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: $radius-sm;
+  border: 0;
+  border-radius: 12px;
   background: var(--bg-elevated);
+  box-shadow: var(--card-shadow);
 }
 .model-row {
   display: grid;
@@ -680,9 +845,10 @@ textarea:focus {
   display: grid;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: $radius-sm;
+  border: 0;
+  border-radius: 12px;
   background: var(--bg-elevated);
+  box-shadow: var(--card-shadow);
 }
 .hint {
   color: var(--text-muted);

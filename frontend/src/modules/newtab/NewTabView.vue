@@ -21,6 +21,8 @@ function tabTitle(tab: any) {
   if (tab?.kind === "vaults") return t("tab.hosts");
   if (tab?.kind === "sftp") return t("tab.sftp");
   if (tab?.kind === "snippets") return t("tab.snippets");
+  if (tab?.kind === "settings") return t("tab.settings");
+  if (tab?.kind === "about") return t("tab.about");
   if (tab?.kind === "newtab") return t("tab.newTab");
   return tab?.title || "";
 }
@@ -122,7 +124,7 @@ async function connect(host: any) {
   height: 100%;
   min-height: 0;
   overflow: auto;
-  background: var(--bg-muted);
+  background: var(--bg);
 }
 .wrap {
   width: min(920px, calc(100% - 40px));
@@ -134,11 +136,13 @@ async function connect(host: any) {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 34px;
   padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: $radius-md;
+  border: 0;
+  border-radius: 10px;
   background: var(--bg-elevated);
   color: var(--text-muted);
+  box-shadow: var(--card-shadow);
 }
 .search :deep(.ui-input) {
   border: 0;
@@ -189,14 +193,13 @@ async function connect(host: any) {
   min-height: 72px;
   padding: 12px 14px;
   text-align: left;
-  background: #fff;
-  border: 1px solid #c9d1d9;
-  border-radius: $radius-sm;
-  box-shadow: 0 1px 3px rgba(31, 35, 40, 0.06);
+  background: var(--bg-elevated);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--card-shadow);
 }
 .card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 2px 6px rgba(31, 35, 40, 0.08);
+  box-shadow: 0 6px 16px rgba(28, 28, 30, 0.08), 0 0 0 1px rgba(28, 28, 30, 0.05);
 }
 .card:active {
   background: var(--bg-muted);

@@ -16,6 +16,8 @@ const SettingsView = defineAsyncComponent(() => import("@/modules/settings/Setti
 const AboutView = defineAsyncComponent(() => import("@/modules/about/AboutView.vue"));
 const DialogView = defineAsyncComponent(() => import("@/modules/dialog/DialogView.vue"));
 const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"));
+const TransferCenter = defineAsyncComponent(() => import("@/modules/sftp/TransferCenter.vue"));
+const HostPicker = defineAsyncComponent(() => import("@/modules/hosts/HostPicker.vue"));
 
 const win = useWindowStore();
 const hosts = useHostsStore();
@@ -99,9 +101,14 @@ onUnmounted(() => {
   <DialogView v-else-if="panel === 'dialog'" />
   <div v-else-if="panel === 'sftp'" class="sftp-panel">
     <SftpView />
+    <TransferCenter />
+    <HostPicker />
     <div v-if="win.toast" class="toast">{{ win.toast }}</div>
   </div>
-  <AppShell v-else />
+  <template v-else>
+    <AppShell />
+    <HostPicker />
+  </template>
 </template>
 
 <style scoped lang="scss">

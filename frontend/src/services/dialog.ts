@@ -1,5 +1,8 @@
 import { Events } from "@wailsio/runtime";
 import { hostsApi, windowApi } from "@/services/api";
+import { i18n } from "@/i18n";
+import { useHostPickerStore } from "@/stores/hostPicker";
+import { useWindowStore } from "@/stores/window";
 
 /** 兼容 Wails 事件回调里 data 直接给出或包一层的两种形态。 */
 function eventData(ev: any) {
@@ -10,8 +13,6 @@ function eventData(ev: any) {
 }
 
 const opening = new Map<string, Promise<string>>();
-let settingsOpening: Promise<void> | null = null;
-let aboutOpening: Promise<void> | null = null;
 let sftpOpening: Promise<void> | null = null;
 
 /** 串行化同类弹窗的打开请求，避免连点同时创建多个系统窗口。 */
@@ -127,51 +128,29 @@ export async function openHostEditor(host: any, title: string) {
   });
 }
 
-/** 选择一台主机，取消时返回空。 */
+/** 在当前窗口选择一台主机，取消时返回空。 */
 export async function pickHost(title: string) {
   // 1. 先拉全量主机，避免沿用当前窗口的搜索过滤
-  // 2. 把列表放进弹窗载荷，选择窗口可立刻渲染
+  // 2. 在当前窗口打开选择层，不再创建系统弹窗
   let hostList: any[] = [];
   try {
     hostList = ((await hostsApi.ListHosts("")) || []) as any[];
   } catch (err: any) {
     console.error(err?.message || "加载主机失败");
   }
-  const result = await openDialog({
-    kind: "host_picker",
-    title,
-    payload: JSON.stringify({ hosts: hostList }),
-    width: 480,
-    height: 500,
-  });
-  if (!result?.ok) {
-    return "";
-  }
-  return String(result.value || "");
+  return useHostPickerStore().show(title, hostList);
 }
 
-/** 打开独立设置窗口。 */
+/** 在主窗口打开设置页，已打开则切到该标签。 */
 export async function openSettingsWindow() {
-  if (settingsOpening) {
-    await settingsOpening;
-    return;
-  }
-  settingsOpening = windowApi.OpenSettings().finally(() => {
-    settingsOpening = null;
-  });
-  await settingsOpening;
+  const win = useWindowStore();
+  await win.openKind("settings", i18n.global.t("tab.settings"));
 }
 
-/** 打开独立关于窗口。 */
+/** 在主窗口打开关于页，已打开则切到该标签。 */
 export async function openAboutWindow() {
-  if (aboutOpening) {
-    await aboutOpening;
-    return;
-  }
-  aboutOpening = windowApi.OpenAbout().finally(() => {
-    aboutOpening = null;
-  });
-  await aboutOpening;
+  const win = useWindowStore();
+  await win.openKind("about", i18n.global.t("tab.about"));
 }
 
 /** 打开独立 SFTP 窗口；可带当前终端主机。 */

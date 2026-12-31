@@ -193,10 +193,11 @@ async function submit(ok: boolean, value = "") {
   display: grid;
   gap: 4px;
   text-align: left;
-  border: 1px solid var(--border);
+  border: 0;
   background: var(--bg-elevated);
-  border-radius: $radius-sm;
+  border-radius: 12px;
   padding: 10px 12px;
+  box-shadow: var(--card-shadow);
 }
 .picker button:hover {
   background: var(--bg-hover);
@@ -224,7 +225,7 @@ async function submit(ok: boolean, value = "") {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
+  border-top: 0;
   background: var(--bg);
 }
 </style>

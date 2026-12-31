@@ -68,7 +68,7 @@ func TestTrimHistoryKeepsNewestWithinWindow(t *testing.T) {
 		{Role: "user", Content: "新问题"},
 		{Role: "assistant", Content: "新回复"},
 	}
-	got := trimHistory(cfg, history, "继续")
+	got := trimHistory(cfg, history, "继续", defaultSystemPrompt)
 	if len(got) == 0 || got[len(got)-1].Content != "新回复" {
 		t.Fatalf("kept = %+v", got)
 	}

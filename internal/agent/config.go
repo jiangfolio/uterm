@@ -26,6 +26,8 @@ const (
 	maxMCPArgs            = 32
 	maxMCPEnv             = 32
 	maxModels             = 32
+	maxCommandRules       = 200
+	maxCommandRuleLen     = 200
 	defaultSystemPrompt   = `You are UTerm's terminal assistant. Help the user operate the current SSH or local terminal.
 Call get_terminal_context once at the start of a task, then reuse that result.
 Always use run_terminal_command for shell commands; the user must confirm before a command runs.
@@ -55,43 +57,51 @@ type ModelConfig struct {
 
 // Config 对外返回的 Agent 配置，不含 API Key 明文。系统提示词内置，不对外暴露。
 type Config struct {
-	Provider       string        `json:"provider"`
-	BaseURL        string        `json:"base_url"`
-	Models         []ModelConfig `json:"models"`
-	CurrentModelID string        `json:"current_model_id"`
-	HasAPIKey      bool          `json:"has_api_key"`
-	MCPServers     []MCPServer   `json:"mcp_servers"`
+	Provider        string        `json:"provider"`
+	BaseURL         string        `json:"base_url"`
+	Models          []ModelConfig `json:"models"`
+	CurrentModelID  string        `json:"current_model_id"`
+	HasAPIKey       bool          `json:"has_api_key"`
+	MCPServers      []MCPServer   `json:"mcp_servers"`
+	DangerCommands  []string      `json:"danger_commands"`
+	ExtremeCommands []string      `json:"extreme_commands"`
 }
 
 // SaveRequest 保存 Agent 配置的入参；api_key 为空表示保留原密钥。
 type SaveRequest struct {
-	Provider       string        `json:"provider"`
-	BaseURL        string        `json:"base_url"`
-	APIKey         string        `json:"api_key"`
-	Models         []ModelConfig `json:"models"`
-	CurrentModelID string        `json:"current_model_id"`
-	MCPServers     []MCPServer   `json:"mcp_servers"`
+	Provider        string        `json:"provider"`
+	BaseURL         string        `json:"base_url"`
+	APIKey          string        `json:"api_key"`
+	Models          []ModelConfig `json:"models"`
+	CurrentModelID  string        `json:"current_model_id"`
+	MCPServers      []MCPServer   `json:"mcp_servers"`
+	DangerCommands  []string      `json:"danger_commands"`
+	ExtremeCommands []string      `json:"extreme_commands"`
 }
 
 type storedConfig struct {
-	Provider       string        `json:"provider"`
-	BaseURL        string        `json:"base_url"`
-	APIKeyCipher   string        `json:"api_key_cipher"`
-	Models         []ModelConfig `json:"models"`
-	CurrentModelID string        `json:"current_model_id"`
-	Model          string        `json:"model,omitempty"`
-	ModelName      string        `json:"model_name,omitempty"`
-	ContextWindow  int           `json:"context_window,omitempty"`
-	ThinkingLevel  string        `json:"thinking_level,omitempty"`
-	SystemPrompt   string        `json:"system_prompt,omitempty"`
-	MCPServers     []MCPServer   `json:"mcp_servers"`
+	Provider        string        `json:"provider"`
+	BaseURL         string        `json:"base_url"`
+	APIKeyCipher    string        `json:"api_key_cipher"`
+	Models          []ModelConfig `json:"models"`
+	CurrentModelID  string        `json:"current_model_id"`
+	Model           string        `json:"model,omitempty"`
+	ModelName       string        `json:"model_name,omitempty"`
+	ContextWindow   int           `json:"context_window,omitempty"`
+	ThinkingLevel   string        `json:"thinking_level,omitempty"`
+	SystemPrompt    string        `json:"system_prompt,omitempty"`
+	MCPServers      []MCPServer   `json:"mcp_servers"`
+	DangerCommands  []string      `json:"danger_commands"`
+	ExtremeCommands []string      `json:"extreme_commands"`
 }
 
 func defaultStored() storedConfig {
 	return storedConfig{
-		Provider:   "openai",
-		Models:     []ModelConfig{},
-		MCPServers: []MCPServer{},
+		Provider:        "openai",
+		Models:          []ModelConfig{},
+		MCPServers:      []MCPServer{},
+		DangerCommands:  defaultDangerCommands(),
+		ExtremeCommands: defaultExtremeCommands(),
 	}
 }
 
@@ -110,12 +120,14 @@ func toPublic(item storedConfig) Config {
 		provider = "openai"
 	}
 	return Config{
-		Provider:       provider,
-		BaseURL:        item.BaseURL,
-		Models:         models,
-		CurrentModelID: item.CurrentModelID,
-		HasAPIKey:      item.APIKeyCipher != "",
-		MCPServers:     servers,
+		Provider:        provider,
+		BaseURL:         item.BaseURL,
+		Models:          models,
+		CurrentModelID:  item.CurrentModelID,
+		HasAPIKey:       item.APIKeyCipher != "",
+		MCPServers:      servers,
+		DangerCommands:  filledCommandRules(item.DangerCommands, defaultDangerCommands()),
+		ExtremeCommands: filledCommandRules(item.ExtremeCommands, defaultExtremeCommands()),
 	}
 }
 
@@ -143,6 +155,12 @@ func loadStored(st *store.Store) (storedConfig, error) {
 	}
 	if item.Models == nil {
 		item.Models = []ModelConfig{}
+	}
+	if item.DangerCommands == nil {
+		item.DangerCommands = defaultDangerCommands()
+	}
+	if item.ExtremeCommands == nil {
+		item.ExtremeCommands = defaultExtremeCommands()
 	}
 	return fillModelDefaults(item), nil
 }
@@ -195,6 +213,16 @@ func normalizeSave(req SaveRequest) (SaveRequest, error) {
 		servers = append(servers, normalized)
 	}
 	req.MCPServers = servers
+	danger, err := normalizeCommandRules(req.DangerCommands, defaultDangerCommands())
+	if err != nil {
+		return req, err
+	}
+	extreme, err := normalizeCommandRules(req.ExtremeCommands, defaultExtremeCommands())
+	if err != nil {
+		return req, err
+	}
+	req.DangerCommands = danger
+	req.ExtremeCommands = extreme
 	return req, nil
 }
 

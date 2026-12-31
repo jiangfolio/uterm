@@ -74,6 +74,7 @@ func Start(assets fs.FS) error {
 	application.RegisterEvent[string]("window:changed")
 	application.RegisterEvent[map[string]string]("session:closed")
 	application.RegisterEvent[map[string]any]("sftp:progress")
+	application.RegisterEvent[[]sftp.TransferJob]("sftp:transfer")
 	application.RegisterEvent[window.DialogResult]("dialog:result")
 	application.RegisterEvent[string]("dialog:refresh")
 	application.RegisterEvent[string]("panel:show")

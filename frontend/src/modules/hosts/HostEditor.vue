@@ -233,7 +233,7 @@ async function save() {
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
-  border-top: 1px solid var(--border);
+  border-top: 0;
   background: var(--bg);
 }
 .footer-actions {

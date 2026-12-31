@@ -20,3 +20,23 @@ export interface FileEntry {
     "is_dir": boolean;
     "mod_time": string;
 }
+
+/**
+ * TransferJob 一条上传或下载任务，供传输中心展示。
+ */
+export interface TransferJob {
+    "id": string;
+    "client_id": string;
+    "host_id": string;
+    "host_name": string;
+    "direction": string;
+    "name": string;
+    "src": string;
+    "dst": string;
+    "status": string;
+    "written": number;
+    "total": number;
+    "phase": string;
+    "error": string;
+    "created_at": number;
+}

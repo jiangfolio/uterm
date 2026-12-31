@@ -25,7 +25,7 @@ defineProps({
   padding: 6px 12px;
   min-height: 32px;
   white-space: nowrap;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: none;
 }
 .ui-btn:hover:not(:disabled) {
   background: var(--bg-hover);
@@ -61,6 +61,7 @@ defineProps({
   min-height: 32px;
   padding: 0;
   flex-shrink: 0;
+  border-radius: 8px;
 }
 .ui-btn:disabled {
   opacity: 0.5;

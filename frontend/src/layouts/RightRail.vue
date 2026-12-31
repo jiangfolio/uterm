@@ -149,7 +149,7 @@ onUnmounted(() => {
         @pointerdown="startResize"
         @dblclick="resetWidth"
       />
-      <header>
+      <header v-if="panel !== 'agent'">
         <strong>{{ title }}</strong>
       </header>
       <SnippetPanel v-if="panel === 'snippets'" />
@@ -219,8 +219,9 @@ onUnmounted(() => {
   padding: 12px;
   background: var(--bg-elevated);
   border: 0;
-  border-left: 1px solid var(--border);
+  border-left: 0;
   border-radius: 0;
+  box-shadow: -8px 0 24px rgba(28, 28, 30, 0.06);
 }
 .popup > :deep(.panel) {
   flex: 1;
@@ -260,7 +261,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   background: var(--rail);
   color: var(--rail-text);
-  border-left: 1px solid var(--border);
+  border-left: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -272,7 +273,7 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: var(--rail-muted);
   display: grid;
@@ -286,7 +287,7 @@ onUnmounted(() => {
   background: var(--rail-press);
 }
 .rail-btn.active {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--bg-active);
+  color: var(--text);
 }
 </style>

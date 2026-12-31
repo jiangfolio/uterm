@@ -112,7 +112,14 @@ func (s *Service) SaveState(state State) error {
 	if state.WindowID == "" {
 		return fmt.Errorf("窗口不存在")
 	}
-	tabs, activeID := ensureVaultsTab(state.Tabs, state.ActiveTabID)
+	// 1. 主窗口始终保留主机标签
+	// 2. 拆出的终端窗口只保留终端标签，不再补成完整工作台
+	tabs, activeID := state.Tabs, state.ActiveTabID
+	if state.WindowID == "main" {
+		tabs, activeID = ensureVaultsTab(state.Tabs, state.ActiveTabID)
+	} else {
+		tabs, activeID = terminalTabs(state.Tabs, state.ActiveTabID)
+	}
 	s.mu.Lock()
 	s.windows[state.WindowID] = &State{
 		WindowID:    state.WindowID,
@@ -123,7 +130,31 @@ func (s *Service) SaveState(state State) error {
 	return nil
 }
 
-// ensureVaultsTab 保证每个工作窗口都有且仅保留一个主机标签，并放在最前。
+// terminalTabs 终端窗口只保留已建立会话的终端标签。
+func terminalTabs(tabs []Tab, activeID string) ([]Tab, string) {
+	out := make([]Tab, 0, len(tabs))
+	for _, tab := range tabs {
+		if tab.Kind == "terminal" && tab.SessionID != "" {
+			out = append(out, tab)
+		}
+	}
+	found := false
+	for _, tab := range out {
+		if tab.ID == activeID {
+			found = true
+			break
+		}
+	}
+	if !found && len(out) > 0 {
+		activeID = out[0].ID
+	}
+	if len(out) == 0 {
+		activeID = ""
+	}
+	return out, activeID
+}
+
+// ensureVaultsTab 保证主窗口有且仅保留一个主机标签，并放在最前。
 func ensureVaultsTab(tabs []Tab, activeID string) ([]Tab, string) {
 	var hosts *Tab
 	rest := make([]Tab, 0, len(tabs))
@@ -187,7 +218,11 @@ func (s *Service) OpenWindow(tabs []Tab, activeTabID string) (string, error) {
 		return "", fmt.Errorf("应用未就绪")
 	}
 	id := "win-" + ids.New()[:8]
-	tabs, activeTabID = ensureVaultsTab(tabs, activeTabID)
+	// 拆出窗口只承载终端，不附带主机页
+	tabs, activeTabID = terminalTabs(tabs, activeTabID)
+	if len(tabs) == 0 {
+		return "", fmt.Errorf("没有可打开的终端")
+	}
 	s.mu.Lock()
 	s.windows[id] = &State{WindowID: id, Tabs: tabs, ActiveTabID: activeTabID}
 	s.mu.Unlock()
@@ -204,9 +239,9 @@ func (s *Service) OpenWindow(tabs []Tab, activeTabID string) (string, error) {
 
 // DetachTab 把标签从原窗口拆到新窗口。
 func (s *Service) DetachTab(windowID, tabID string) (string, error) {
-	// 1. 从原窗口取出目标标签；主机标签不允许拆出
+	// 1. 从原窗口取出目标标签；只允许拆出已连接的终端
 	// 2. 原窗口继续保留主机标签
-	// 3. 创建新窗口并迁移会话，新窗口同样补上主机标签
+	// 3. 新窗口只打开这个终端，不复制完整工作台
 	s.mu.Lock()
 	state, ok := s.windows[windowID]
 	if !ok {
@@ -226,23 +261,33 @@ func (s *Service) DetachTab(windowID, tabID string) (string, error) {
 		s.mu.Unlock()
 		return "", fmt.Errorf("标签不存在")
 	}
-	if moved.Kind == "vaults" {
+	if moved.Kind != "terminal" || moved.SessionID == "" {
 		s.mu.Unlock()
-		return "", fmt.Errorf("主机标签不能拆出")
+		return "", fmt.Errorf("只能把终端拆到新窗口")
 	}
-	remain, activeID := ensureVaultsTab(remain, state.ActiveTabID)
-	if state.ActiveTabID == tabID {
-		activeID = remain[0].ID
+	var activeID string
+	if windowID == "main" {
+		remain, activeID = ensureVaultsTab(remain, state.ActiveTabID)
+		if state.ActiveTabID == tabID {
+			activeID = remain[0].ID
+		}
+	} else {
+		remain, activeID = terminalTabs(remain, state.ActiveTabID)
 	}
 	state.Tabs = remain
 	state.ActiveTabID = activeID
+	emptySource := windowID != "main" && len(remain) == 0
 	s.mu.Unlock()
 
+	// 先把会话迁到新窗口，再关空的来源窗口，避免关窗时把会话一起回收
 	newID, err := s.OpenWindow([]Tab{moved}, moved.ID)
 	if err != nil {
 		return "", err
 	}
-	if s.app != nil {
+	if emptySource {
+		_ = s.ForceClose(windowID)
+	}
+	if s.app != nil && !emptySource {
 		s.app.Event.Emit("window:changed", windowID)
 	}
 	return newID, nil

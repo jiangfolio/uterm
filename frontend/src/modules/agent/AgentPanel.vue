@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { Events } from "@wailsio/runtime";
-import { Check, ChevronDown, ChevronRight, Copy, History, Plus, Send, Square, Terminal, Trash2, X } from "@lucide/vue";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Eye, Plus, Search, Settings, Square, Terminal, Trash2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
-import UiSelect from "@/components/UiSelect.vue";
 import MarkdownBody from "@/modules/agent/MarkdownBody.vue";
+import OsLogo from "@/components/OsLogo.vue";
 import { agentApi } from "@/services/api";
 import { writeClipboard } from "@/services/clipboard";
 import { openSettingsWindow } from "@/services/dialog";
 import { useAgentStore } from "@/stores/agent";
+import { useHostsStore } from "@/stores/hosts";
 import { useWindowStore } from "@/stores/window";
 import "highlight.js/styles/github.css";
 
 const { t } = useI18n();
 const win = useWindowStore();
+const hosts = useHostsStore();
 const agent = useAgentStore();
 const draft = ref("");
 const listEl = ref<HTMLElement | null>(null);
@@ -27,6 +29,14 @@ const chatId = ref("");
 const pendingConfirm = ref<any>(null);
 const confirmQueue: any[] = [];
 const historyOpen = ref(false);
+const sessionId = ref("");
+const mode = ref(readMode());
+const connOpen = ref(false);
+const modeOpen = ref(false);
+const modelOpen = ref(false);
+const plusOpen = ref(false);
+const modelQuery = ref("");
+const provider = ref("");
 const openMap = reactive<Record<string, boolean>>({});
 let offEvent: (() => void) | null = null;
 let offConfig: (() => void) | null = null;
@@ -37,12 +47,44 @@ let eventChain = Promise.resolve();
 
 const messages = computed(() => agent.messages);
 const canSend = computed(() => Boolean(draft.value.trim()) && !busy.value && configured.value && !pendingConfirm.value);
-const modelSelectOptions = computed(() =>
-  modelOptions.value.map((item: any) => ({
-    value: item.id,
-    label: item.model_name || item.model || item.id,
-  })),
+const connections = computed(() =>
+  win.tabs
+    .filter((tab) => tab.kind === "terminal" && tab.session_id && !win.closedSessions[tab.session_id])
+    .map((tab, index) => ({
+      session_id: tab.session_id,
+      host_id: tab.host_id,
+      title: tab.title,
+      label: `${index + 1}:${tab.title}`,
+      os_id: hosts.hosts.find((item) => item.id === tab.host_id)?.os_id || tab.connect_os_id || "",
+    })),
 );
+const selectedConnection = computed(() => connections.value.find((item) => item.session_id === sessionId.value) || null);
+const currentMode = computed(() => (sessionId.value ? mode.value : "qa"));
+const modeLabel = computed(() => {
+  if (currentMode.value === "low") return t("agent.modeLow");
+  if (currentMode.value === "medium") return t("agent.modeMedium");
+  if (currentMode.value === "high") return t("agent.modeHigh");
+  return t("agent.modeQA");
+});
+const modeHint = computed(() => (currentMode.value === "qa" ? t("agent.qaHint") : t("agent.agentHint")));
+const currentModel = computed(() => modelOptions.value.find((item: any) => item.id === currentModelId.value) || null);
+const currentModelName = computed(() => currentModel.value?.model_name || currentModel.value?.model || t("agent.selectModel"));
+const filteredModels = computed(() => {
+  const text = modelQuery.value.trim().toLowerCase();
+  return modelOptions.value.filter((item: any) => {
+    const label = `${item.model_name || ""} ${item.model || ""}`.toLowerCase();
+    return !text || label.includes(text);
+  });
+});
+const providerLabel = computed(() => {
+  const key = String(provider.value || "").toLowerCase();
+  if (key.includes("deepseek")) return "DeepSeek";
+  if (key.includes("anthropic")) return "Anthropic";
+  if (key.includes("openai")) return "OpenAI";
+  return provider.value || t("settings.agent");
+});
+const chatTitle = computed(() => agent.active?.title || t("agent.newChat"));
+const suggestions = computed(() => [t("agent.suggestFix"), t("agent.suggestDisk"), t("agent.suggestPorts")]);
 const hasUserMessage = computed(() => messages.value.some((item) => item.role === "user"));
 const loadingHint = computed(() => {
   // 1. 确认框或历史页打开时不叠加载提示
@@ -235,7 +277,7 @@ function transcriptBlocks() {
     if (item.role === "tool") {
       return false;
     }
-    if (item.id === "welcome" && hasUserMessage.value) {
+    if (item.id === "welcome") {
       return false;
     }
     if (item.role === "assistant" && !item.text && !item.thinking) {
@@ -482,6 +524,7 @@ async function loadConfig() {
   try {
     const cfg: any = await agentApi.GetConfig();
     modelOptions.value = Array.isArray(cfg?.models) ? cfg.models.filter((item: any) => item?.id && item?.model) : [];
+    provider.value = String(cfg?.provider || "");
     currentModelId.value = String(cfg?.current_model_id || modelOptions.value[0]?.id || "");
     configured.value = Boolean(cfg?.has_api_key && modelOptions.value.length);
     syncChatModel();
@@ -512,8 +555,7 @@ async function send(text = draft.value) {
     return;
   }
   historyOpen.value = false;
-  const tab = win.activeTab;
-  const sessionId = tab?.kind === "terminal" && tab.session_id && !win.closedSessions[tab.session_id] ? tab.session_id : "";
+  const boundSession = selectedConnection.value?.session_id || "";
   const history = historyPayload();
   messages.value.push({ id: `u-${Date.now()}`, role: "user", text: content });
   draft.value = "";
@@ -526,8 +568,9 @@ async function send(text = draft.value) {
   await scrollBottom();
   try {
     chatId.value = await agentApi.ChatStream({
-      session_id: sessionId,
+      session_id: boundSession,
       model_id: currentModelId.value,
+      mode: boundSession ? mode.value : "qa",
       input: content,
       history,
     });
@@ -607,9 +650,62 @@ function onWindowFocus() {
   void loadConfig();
 }
 
+/** 读取上次选择的代理模式。 */
+function readMode() {
+  const raw = String(localStorage.getItem("uterm.agent.mode") || "qa");
+  return raw === "low" || raw === "medium" || raw === "high" ? raw : "qa";
+}
+
+/** 切换问答或代理风险模式。 */
+function setMode(next: string) {
+  mode.value = next === "low" || next === "medium" || next === "high" ? next : "qa";
+  localStorage.setItem("uterm.agent.mode", mode.value);
+  modeOpen.value = false;
+}
+
+/** 绑定助手要查看的终端；空值表示普通问答。 */
+function setSession(next: string) {
+  sessionId.value = String(next || "");
+  connOpen.value = false;
+}
+
+function modelLevel(item: any) {
+  const level = String(item?.thinking_level || "");
+  return !level || level === "none" ? t("agent.modelStandard") : level;
+}
+
+function closeMenus(event?: Event) {
+  const target = event?.target as HTMLElement | null;
+  if (target?.closest?.(".menu, .chip, .icon-btn, .model-pill, .plus-wrap")) {
+    return;
+  }
+  connOpen.value = false;
+  modeOpen.value = false;
+  modelOpen.value = false;
+  plusOpen.value = false;
+}
+
+watch(
+  () => win.activeTab?.session_id,
+  (id) => {
+    if (!sessionId.value && id && !win.closedSessions[id]) {
+      sessionId.value = id;
+    }
+  },
+  { immediate: true },
+);
+
+watch(connections, (list) => {
+  if (sessionId.value && !list.some((item) => item.session_id === sessionId.value)) {
+    sessionId.value = "";
+  }
+});
+
 onMounted(() => {
   agent.ensure(t("agent.welcome"));
+  void hosts.load();
   void loadConfig();
+  window.addEventListener("pointerdown", closeMenus);
   offEvent = Events.On("agent:event", (ev: any) => {
     void enqueueEvent(ev);
   });
@@ -623,6 +719,7 @@ onUnmounted(() => {
   offEvent?.();
   offConfig?.();
   window.removeEventListener("focus", onWindowFocus);
+  window.removeEventListener("pointerdown", closeMenus);
 });
 </script>
 
@@ -630,13 +727,12 @@ onUnmounted(() => {
   <!-- AI Agent 面板：对话气泡、可折叠命令记录和区域内确认 -->
   <div class="panel">
     <div class="toolbar">
-      <button type="button" :class="{ active: historyOpen }" @click="historyOpen = !historyOpen">
-        <UiIcon :icon="History" :size="14" />
-        {{ t("agent.history") }}
+      <button type="button" class="chat-title" :class="{ active: historyOpen }" @click="historyOpen = !historyOpen">
+        <span>{{ chatTitle }}</span>
+        <UiIcon :icon="ChevronDown" :size="14" />
       </button>
-      <button type="button" :disabled="busy" @click="startNewChat">
+      <button type="button" class="icon-btn" :disabled="busy" :title="t('agent.newChat')" @click="startNewChat">
         <UiIcon :icon="Plus" :size="14" />
-        {{ t("agent.newChat") }}
       </button>
     </div>
     <p v-if="!configured" class="hint">
@@ -656,6 +752,17 @@ onUnmounted(() => {
       </article>
     </div>
     <div v-else ref="listEl" class="list">
+      <div v-if="!hasUserMessage" class="welcome">
+        <div class="welcome-icon">
+          <UiIcon :icon="Bot" :size="28" />
+        </div>
+        <strong>{{ t("agent.askTerminal") }}</strong>
+        <p>{{ t("agent.askHint") }}</p>
+        <button v-for="item in suggestions" :key="item" type="button" class="suggest" @click="send(item)">
+          <span>{{ item }}</span>
+          <UiIcon :icon="ChevronRight" :size="14" />
+        </button>
+      </div>
       <template v-for="block in transcriptBlocks()" :key="block.id">
         <article v-if="block.role === 'user'" class="msg user">
           <p>{{ block.text }}</p>
@@ -734,30 +841,124 @@ onUnmounted(() => {
       </div>
     </div>
     <div v-if="!historyOpen" class="composer-wrap">
-      <!-- 模型选择放在输入框上方，保持紧凑 -->
-      <UiSelect
-        v-if="modelSelectOptions.length"
-        class="model-pick"
-        :model-value="currentModelId"
-        :options="modelSelectOptions"
-        :placeholder="t('agent.selectModel')"
+      <div class="conn-wrap">
+        <button type="button" class="chip conn" :disabled="busy" @click.stop="connOpen = !connOpen; modeOpen = false; modelOpen = false">
+          <UiIcon v-if="!selectedConnection" :icon="Terminal" :size="14" />
+          <OsLogo v-else class="conn-logo" :os-id="selectedConnection.os_id" />
+          <span>{{ selectedConnection?.label || t("agent.noConnection") }}</span>
+          <UiIcon :icon="ChevronDown" :size="13" />
+        </button>
+        <div v-if="connOpen" class="menu conn-menu" @pointerdown.stop>
+          <button type="button" :class="{ active: !sessionId }" @click="setSession('')">
+            <UiIcon :icon="Terminal" :size="14" />
+            <span>{{ t("agent.noConnection") }}</span>
+            <UiIcon v-if="!sessionId" :icon="Check" :size="14" />
+          </button>
+          <button
+            v-for="item in connections"
+            :key="item.session_id"
+            type="button"
+            :class="{ active: item.session_id === sessionId }"
+            @click="setSession(item.session_id)"
+          >
+            <OsLogo class="conn-logo" :os-id="item.os_id" />
+            <span>{{ item.label }}</span>
+            <UiIcon v-if="item.session_id === sessionId" :icon="Check" :size="14" />
+          </button>
+        </div>
+      </div>
+      <p class="mode-hint">{{ modeHint }}</p>
+      <textarea
+        v-model="draft"
+        rows="2"
+        wrap="soft"
+        :placeholder="t('agent.placeholder')"
         :disabled="busy"
-        @update:model-value="onModelChange"
+        @keydown="onKey"
       />
       <div class="composer">
-        <textarea
-          v-model="draft"
-          rows="3"
-          wrap="soft"
-          :placeholder="t('agent.placeholder')"
-          :disabled="busy"
-          @keydown="onKey"
-        />
+        <div class="plus-wrap">
+          <button type="button" class="icon-btn" :title="t('agent.newChat')" @click.stop="plusOpen = !plusOpen">
+            <UiIcon :icon="Plus" :size="16" />
+          </button>
+          <div v-if="plusOpen" class="menu plus-menu" @pointerdown.stop>
+            <button type="button" :disabled="busy" @click="startNewChat(); plusOpen = false">{{ t("agent.newChat") }}</button>
+            <button type="button" @click="historyOpen = true; plusOpen = false">{{ t("agent.history") }}</button>
+          </div>
+        </div>
+        <div class="mode-wrap">
+          <button type="button" class="chip" :disabled="busy || !sessionId" @click.stop="modeOpen = !modeOpen; connOpen = false; modelOpen = false">
+            <UiIcon :icon="Eye" :size="14" />
+            <span>{{ modeLabel }}</span>
+          </button>
+          <div v-if="modeOpen" class="menu mode-menu" @pointerdown.stop>
+            <button type="button" :class="{ active: mode === 'qa' }" @click="setMode('qa')">
+              <UiIcon :icon="Eye" :size="15" />
+              <span>
+                <strong>{{ t("agent.modeQA") }}</strong>
+                <small>{{ t("agent.modeQADesc") }}</small>
+              </span>
+              <UiIcon v-if="mode === 'qa'" :icon="Check" :size="14" />
+            </button>
+            <button type="button" :class="{ active: mode === 'low' }" @click="setMode('low')">
+              <span class="risk low">✓</span>
+              <span>
+                <strong>{{ t("agent.modeLow") }}</strong>
+                <small>{{ t("agent.modeLowDesc") }}</small>
+              </span>
+              <UiIcon v-if="mode === 'low'" :icon="Check" :size="14" />
+            </button>
+            <button type="button" :class="{ active: mode === 'medium' }" @click="setMode('medium')">
+              <span class="risk medium">⬡</span>
+              <span>
+                <strong>{{ t("agent.modeMedium") }}</strong>
+                <small>{{ t("agent.modeMediumDesc") }}</small>
+              </span>
+              <UiIcon v-if="mode === 'medium'" :icon="Check" :size="14" />
+            </button>
+            <button type="button" :class="{ active: mode === 'high' }" @click="setMode('high')">
+              <span class="risk high">!</span>
+              <span>
+                <strong>{{ t("agent.modeHigh") }}</strong>
+                <small>{{ t("agent.modeHighDesc") }}</small>
+              </span>
+              <UiIcon v-if="mode === 'high'" :icon="Check" :size="14" />
+            </button>
+          </div>
+        </div>
+        <span class="spacer" />
+        <div class="model-wrap">
+          <button type="button" class="model-pill" :disabled="busy || !modelOptions.length" @click.stop="modelOpen = !modelOpen; connOpen = false; modeOpen = false">
+            <span>{{ currentModelName }}</span>
+          </button>
+          <div v-if="modelOpen" class="menu model-menu" @pointerdown.stop>
+            <label class="model-search">
+              <UiIcon :icon="Search" :size="14" />
+              <input v-model="modelQuery" :placeholder="t('agent.searchModels')" />
+            </label>
+            <div class="model-group">{{ providerLabel }}</div>
+            <button
+              v-for="item in filteredModels"
+              :key="item.id"
+              type="button"
+              :class="{ active: item.id === currentModelId }"
+              @click="onModelChange(item.id); modelOpen = false"
+            >
+              <span>{{ item.model_name || item.model }}</span>
+              <small>{{ modelLevel(item) }}</small>
+              <UiIcon v-if="item.id === currentModelId" :icon="Check" :size="14" />
+            </button>
+            <button type="button" class="manage" @click="openSettingsWindow(); modelOpen = false">
+              <UiIcon :icon="Settings" :size="14" />
+              <span>{{ t("agent.manageModels") }}</span>
+            </button>
+          </div>
+        </div>
         <UiButton v-if="busy" icon :title="t('agent.stop')" @click="stop">
           <UiIcon :icon="Square" :size="15" />
         </UiButton>
         <UiButton v-else variant="primary" icon :title="t('agent.send')" :disabled="!canSend" @click="send()">
-          <UiIcon :icon="Send" :size="15" />
+          <UiIcon :icon="ArrowUp" :size="15" />
         </UiButton>
       </div>
     </div>
@@ -780,25 +981,218 @@ onUnmounted(() => {
 }
 .composer-wrap {
   display: grid;
-  gap: 6px;
-}
-.model-pick {
-  justify-self: start;
-  width: max-content;
-  min-width: 188px;
-  max-width: 100%;
-}
-.model-pick :deep(.ui-select-trigger) {
-  width: 100%;
-  min-height: 24px;
-  padding: 2px 8px;
+  gap: 8px;
+  position: relative;
   font-size: 12px;
-  gap: 4px;
+}
+.chat-title {
+  min-width: 0;
+  max-width: calc(100% - 40px);
+}
+.chat-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.model-pick :deep(.ui-select-trigger span),
-.model-pick :deep(.ui-select-menu li span) {
+.welcome {
+  margin: auto 0;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 8px 8px;
+  text-align: center;
+}
+.welcome-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+.welcome strong {
+  font-size: 18px;
+}
+.welcome p {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.suggest {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  box-shadow: var(--card-shadow);
+}
+.suggest:hover {
+  background: var(--bg-hover);
+}
+.conn-wrap,
+.mode-wrap,
+.model-wrap,
+.plus-wrap {
+  position: relative;
+}
+.chip,
+.model-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.chip > span,
+.model-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.conn {
+  justify-self: start;
+}
+.conn-logo {
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 50% !important;
+  flex: 0 0 18px !important;
+}
+.conn-logo :deep(img) {
+  width: 14px;
+  height: 14px;
+}
+.mode-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 2px;
+}
+.conn-menu,
+.plus-menu,
+.mode-menu {
+  left: 0;
+  bottom: calc(100% + 6px);
+}
+.conn-menu {
+  min-width: 240px;
+  width: max-content;
+}
+.mode-menu {
+  width: 280px;
+}
+.model-menu {
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 260px;
+}
+.menu button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px;
+  text-align: left;
+}
+.menu button:hover,
+.menu button.active {
+  background: var(--bg-hover);
+}
+/* 只拉长文案列；图标和风险标记也是 span，不能跟着 flex:1 被拉宽 */
+.menu button > span:not(.os-logo):not(.risk) {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.mode-menu strong {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.conn-menu button,
+.model-menu button {
+  align-items: center;
+}
+.conn-menu button > span:not(.os-logo) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.risk {
+  width: 16px;
+  flex: 0 0 16px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+.risk.low { color: #1a7f37; }
+.risk.medium { color: #6e6e73; }
+.risk.high { color: #bf8700; }
+.model-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+}
+.model-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+}
+.model-group {
+  padding: 6px 8px 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.manage {
+  border-top: 1px solid var(--border) !important;
+  border-radius: 0 0 8px 8px !important;
+  margin-top: 4px;
+}
+.spacer {
+  flex: 1;
 }
 .toolbar button,
 .icon-btn {
@@ -818,14 +1212,14 @@ onUnmounted(() => {
 }
 .toolbar button.active {
   background: var(--bg-active);
-  color: var(--accent);
+  color: var(--text);
 }
 .hint {
   margin: 0;
   padding: 6px 8px;
-  border-radius: $radius-sm;
-  background: var(--bg-active);
-  color: var(--accent);
+  border-radius: 10px;
+  background: var(--bg-muted);
+  color: var(--text);
   font-size: 12px;
 }
 .link {
@@ -1137,11 +1531,11 @@ onUnmounted(() => {
 }
 .composer {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 textarea {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   resize: none;
   border: 1px solid var(--border);
@@ -1149,6 +1543,7 @@ textarea {
   border-radius: $radius-sm;
   padding: 8px 10px;
   outline: none;
+  font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;

@@ -6,7 +6,7 @@ export const terminalTheme: ITheme = {
   foreground: "#e6edf3",
   cursor: "#e6edf3",
   cursorAccent: "#000000",
-  selectionBackground: "#264f78",
+  selectionBackground: "#3a3d41",
   selectionForeground: "#ffffff",
   selectionInactiveBackground: "#3a3d41",
   black: "#484f58",

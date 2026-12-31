@@ -22,7 +22,7 @@ const emit = defineEmits(["update:modelValue"]);
   width: 100%;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
-  border-radius: $radius-sm;
+  border-radius: 10px;
   height: 32px;
   padding: 0 10px;
   outline: none;

@@ -90,4 +90,4 @@ Linux 需要 GTK 4 和 WebKitGTK 6。若本机缺少开发包，可用仓库里�
 
 ## 许可证
 
-本项目基于 [GNU General Public License v3.0](./LICENSE) 开源。
+本项目基于 [Apache License 2.0](./LICENSE) 开源。

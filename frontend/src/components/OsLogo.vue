@@ -24,17 +24,16 @@ const src = computed(() => osLogoMap[key.value] || "");
 .os-logo {
   width: 40px;
   height: 40px;
-  border-radius: 8px;
-  background: #eef2f6;
-  color: #64748b;
+  border-radius: 10px;
+  background: var(--bg-muted);
+  color: var(--text-muted);
   display: grid;
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
 }
 .os-logo.known {
-  background: #fff;
-  border: 1px solid #e6ebf0;
+  background: var(--bg);
 }
 .os-logo img {
   width: 26px;

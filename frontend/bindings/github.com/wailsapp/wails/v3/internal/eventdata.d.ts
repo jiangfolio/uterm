@@ -16,6 +16,9 @@ import type * as session$0 from "../../../../../uterm/internal/session/models.js
 import type * as settings$0 from "../../../../../uterm/internal/settings/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as sftp$0 from "../../../../../uterm/internal/sftp/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as window$0 from "../../../../../uterm/internal/window/models.js";
 
 declare module "@wailsio/runtime" {
@@ -32,6 +35,7 @@ declare module "@wailsio/runtime" {
             "settings:changed": settings$0.Values;
             "sftp:connect": string;
             "sftp:progress": { [_ in string]?: any } | null;
+            "sftp:transfer": sftp$0.TransferJob[] | null;
             "snippets:changed": boolean;
             "window:changed": string;
             "window:close-request": string;

@@ -11,26 +11,26 @@ export function useShortcuts() {
 
   function onKey(event: KeyboardEvent) {
     const panel = new URLSearchParams(window.location.search).get("panel");
-    if (panel === "settings" || panel === "about" || panel === "dialog" || panel === "sftp") {
+    if (panel === "dialog" || panel === "sftp") {
       return;
     }
     const meta = event.ctrlKey || event.metaKey;
     if (!meta) {
       return;
     }
-    if (event.key === "1") {
+    if (win.workspace && event.key === "1") {
       event.preventDefault();
       win.openKind("vaults", i18n.global.t("tab.hosts"));
-    } else if (event.key === "2") {
+    } else if (win.workspace && event.key === "2") {
       event.preventDefault();
       win.openKind("sftp", i18n.global.t("tab.sftp"));
-    } else if (event.key === "3") {
+    } else if (win.workspace && event.key === "3") {
       event.preventDefault();
       win.openKind("snippets", i18n.global.t("tab.snippets"));
-    } else if (event.key === ",") {
+    } else if (win.workspace && event.key === ",") {
       event.preventDefault();
       void openSettingsWindow();
-    } else if (event.key.toLowerCase() === "k") {
+    } else if (win.workspace && event.key.toLowerCase() === "k") {
       event.preventDefault();
       win.openNewTab();
     } else if (event.key === "=" || event.key === "+") {

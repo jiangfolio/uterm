@@ -78,7 +78,7 @@ func (w meterWriter) Write(p []byte) (int, error) {
 }
 
 // copyFile 上传或下载单个普通文件，并在传输前后校验 SHA-256。
-func (s *Service) copyFile(src, dst string, upload bool, item *remoteClient) error {
+func (s *Service) copyFile(src, dst string, upload bool, item *remoteClient, job *transferJob) error {
 	// 1. 校验源文件存在且不是目录
 	// 2. 传输前计算源哈希：本地读磁盘，远端尽量让服务器自己算
 	// 3. 用并发读写把内容写到临时文件，同时上报进度
@@ -89,9 +89,9 @@ func (s *Service) copyFile(src, dst string, upload bool, item *remoteClient) err
 	}
 	var err error
 	if upload {
-		err = s.uploadFile(src, cleanRemotePath(dst), item)
+		err = s.uploadFile(src, cleanRemotePath(dst), item, job)
 	} else {
-		err = s.downloadFile(cleanRemotePath(src), dst, item)
+		err = s.downloadFile(cleanRemotePath(src), dst, item, job)
 	}
 	if err != nil {
 		s.emitProgress(src, dst, 0, 0, "copy", true)
@@ -100,7 +100,7 @@ func (s *Service) copyFile(src, dst string, upload bool, item *remoteClient) err
 }
 
 // uploadFile 把本地文件传到远端临时路径，校验通过后再替换目标。
-func (s *Service) uploadFile(localPath, remotePath string, item *remoteClient) error {
+func (s *Service) uploadFile(localPath, remotePath string, item *remoteClient, job *transferJob) error {
 	// 1. 确认本地源是普通文件，并记下大小与权限
 	// 2. 传输前计算本地 SHA-256
 	// 3. 并发写入远端临时文件，边传边算哈希
@@ -149,15 +149,18 @@ func (s *Service) uploadFile(localPath, remotePath string, item *remoteClient) e
 		return fmt.Errorf("无法写入远端临时文件")
 	}
 
-	meter := s.newProgressMeter(abs, remotePath, srcSize)
+	meter := s.newProgressMeter(abs, remotePath, srcSize, job)
 	stream := sha256.New()
 	reader := sizedReader{
-		r:    io.TeeReader(meterReader{r: src, m: meter}, stream),
+		r:    io.TeeReader(meterReader{r: gateReader(src, job), m: meter}, stream),
 		size: srcSize,
 	}
 	written, copyErr := dst.ReadFrom(reader)
 	closeErr := dst.Close()
 	if copyErr != nil {
+		if job != nil && job.cancelled() {
+			return fmt.Errorf("传输已取消")
+		}
 		return fmt.Errorf("上传失败")
 	}
 	if closeErr != nil {
@@ -192,7 +195,7 @@ func (s *Service) uploadFile(localPath, remotePath string, item *remoteClient) e
 }
 
 // downloadFile 把远端文件下到本地临时路径，校验通过后再替换目标。
-func (s *Service) downloadFile(remotePath, localPath string, item *remoteClient) error {
+func (s *Service) downloadFile(remotePath, localPath string, item *remoteClient, job *transferJob) error {
 	// 1. 确认远端源是普通文件
 	// 2. 能在远端直接算哈希时先取传输前摘要，避免再下载一遍
 	// 3. 并发读取远端并写入本地临时文件，边下边算哈希
@@ -239,13 +242,16 @@ func (s *Service) downloadFile(remotePath, localPath string, item *remoteClient)
 		return fmt.Errorf("无法写入本地临时文件")
 	}
 
-	meter := s.newProgressMeter(remotePath, abs, info.Size())
+	meter := s.newProgressMeter(remotePath, abs, info.Size(), job)
 	stream := sha256.New()
 	writer := io.MultiWriter(dst, stream, meterWriter{w: io.Discard, m: meter})
-	written, copyErr := src.WriteTo(writer)
+	written, copyErr := io.Copy(writer, gateReader(src, job))
 	syncErr := dst.Sync()
 	closeErr := dst.Close()
 	if copyErr != nil {
+		if job != nil && job.cancelled() {
+			return fmt.Errorf("传输已取消")
+		}
 		return fmt.Errorf("下载失败")
 	}
 	if syncErr != nil || closeErr != nil {
@@ -277,16 +283,41 @@ func (s *Service) downloadFile(remotePath, localPath string, item *remoteClient)
 	return nil
 }
 
-func (s *Service) newProgressMeter(src, dst string, total int64) *progressMeter {
+func (s *Service) newProgressMeter(src, dst string, total int64, job *transferJob) *progressMeter {
 	meter := &progressMeter{total: total, last: time.Now()}
-	if s.app == nil {
-		return meter
-	}
 	meter.emit = func(written, total int64, phase string, done bool) {
+		if job != nil {
+			s.updateJobProgress(job, written, total, phase)
+		}
 		s.emitProgress(src, dst, written, total, phase, done)
+	}
+	if job != nil {
+		s.updateJobProgress(job, 0, total, "copy")
 	}
 	s.emitProgress(src, dst, 0, total, "copy", false)
 	return meter
+}
+
+type gatedReader struct {
+	r   io.Reader
+	job *transferJob
+}
+
+func (g gatedReader) Read(p []byte) (int, error) {
+	if g.job != nil {
+		if err := g.job.waitReady(); err != nil {
+			return 0, err
+		}
+	}
+	return g.r.Read(p)
+}
+
+/** 给传输流加上暂停和取消检查；没有任务时原样返回。 */
+func gateReader(r io.Reader, job *transferJob) io.Reader {
+	if job == nil {
+		return r
+	}
+	return gatedReader{r: r, job: job}
 }
 
 func (s *Service) emitProgress(src, dst string, written, total int64, phase string, done bool) {

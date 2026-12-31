@@ -47,10 +47,22 @@ async function openLocal() {
       <UiIcon :icon="Monitor" :size="16" />
     </button>
     <div class="spacer" />
-    <button class="rail-btn" type="button" :title="t('nav.settings')" @click="openSettingsWindow">
+    <button
+      class="rail-btn"
+      :class="{ active: win.activeTab?.kind === 'settings' }"
+      type="button"
+      :title="t('nav.settings')"
+      @click="openSettingsWindow"
+    >
       <UiIcon :icon="Settings" :size="16" />
     </button>
-    <button class="rail-btn" type="button" :title="t('nav.about')" @click="openAboutWindow">
+    <button
+      class="rail-btn"
+      :class="{ active: win.activeTab?.kind === 'about' }"
+      type="button"
+      :title="t('nav.about')"
+      @click="openAboutWindow"
+    >
       <UiIcon :icon="Info" :size="16" />
     </button>
   </aside>
@@ -62,7 +74,7 @@ async function openLocal() {
   flex-shrink: 0;
   background: var(--rail);
   color: var(--rail-text);
-  border-right: 1px solid var(--border);
+  border-right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -73,7 +85,7 @@ async function openLocal() {
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: var(--rail-muted);
   display: grid;
@@ -87,8 +99,8 @@ async function openLocal() {
   background: var(--rail-press);
 }
 .rail-btn.active {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--bg-active);
+  color: var(--text);
 }
 .spacer {
   flex: 1;

@@ -15,6 +15,27 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * CancelAllTransfers 取消全部未结束任务。
+ */
+export function CancelAllTransfers(): $CancellablePromise<void> {
+    return $Call.ByID(3178774448);
+}
+
+/**
+ * CancelTransfer 取消一条尚未结束的任务。
+ */
+export function CancelTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2242224506, id);
+}
+
+/**
+ * ClearTransferRecords 清掉已结束、失败和已取消的记录。
+ */
+export function ClearTransferRecords(): $CancellablePromise<void> {
+    return $Call.ByID(4236126915);
+}
+
+/**
  * CloseRemote 关闭 SFTP 客户端。若会话由 SFTP 独立创建则一并关闭。
  */
 export function CloseRemote(clientID: string): $CancellablePromise<void> {
@@ -22,10 +43,24 @@ export function CloseRemote(clientID: string): $CancellablePromise<void> {
 }
 
 /**
- * Download 下载远端文件到本地。
+ * Download 下载远端文件到本地，并等待该任务结束。
  */
 export function Download(clientID: string, remotePath: string, localPath: string): $CancellablePromise<void> {
     return $Call.ByID(2335809547, clientID, remotePath, localPath);
+}
+
+/**
+ * EnqueueDownload 把下载任务加入队列并立即返回。
+ */
+export function EnqueueDownload(clientID: string, remotePath: string, localPath: string): $CancellablePromise<$models.TransferJob> {
+    return $Call.ByID(1611153787, clientID, remotePath, localPath);
+}
+
+/**
+ * EnqueueUpload 把上传任务加入队列并立即返回。
+ */
+export function EnqueueUpload(clientID: string, localPath: string, remotePath: string): $CancellablePromise<$models.TransferJob> {
+    return $Call.ByID(808271986, clientID, localPath, remotePath);
 }
 
 /**
@@ -40,6 +75,13 @@ export function ListLocal(dir: string, showHidden: boolean): $CancellablePromise
  */
 export function ListRemote(clientID: string, dir: string, showHidden: boolean): $CancellablePromise<$models.FileEntry[] | null> {
     return $Call.ByID(2217730869, clientID, dir, showHidden);
+}
+
+/**
+ * ListTransfers 返回全部传输任务，新的在前。
+ */
+export function ListTransfers(): $CancellablePromise<$models.TransferJob[] | null> {
+    return $Call.ByID(3309664509);
 }
 
 /**
@@ -68,6 +110,20 @@ export function MkdirRemote(clientID: string, dir: string): $CancellablePromise<
  */
 export function OpenRemote(hostID: string, windowID: string): $CancellablePromise<string> {
     return $Call.ByID(2067201193, hostID, windowID);
+}
+
+/**
+ * PauseAllTransfers 暂停全部未结束任务，并阻止新任务开始。
+ */
+export function PauseAllTransfers(): $CancellablePromise<void> {
+    return $Call.ByID(209578486);
+}
+
+/**
+ * PauseTransfer 暂停一条进行中或排队中的任务。
+ */
+export function PauseTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3540802692, id);
 }
 
 /**
@@ -120,7 +176,21 @@ export function RenameRemote(clientID: string, $from: string, to: string): $Canc
 }
 
 /**
- * Upload 上传本地文件到远端。
+ * ResumeAllTransfers 恢复队列，继续未结束任务。
+ */
+export function ResumeAllTransfers(): $CancellablePromise<void> {
+    return $Call.ByID(156104661);
+}
+
+/**
+ * ResumeTransfer 继续一条已暂停的任务。
+ */
+export function ResumeTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2868618679, id);
+}
+
+/**
+ * Upload 上传本地文件到远端，并等待该任务结束。
  */
 export function Upload(clientID: string, localPath: string, remotePath: string): $CancellablePromise<void> {
     return $Call.ByID(1759500066, clientID, localPath, remotePath);

@@ -62,7 +62,7 @@ async function retry() {
   justify-items: center;
   align-content: center;
   gap: 8px;
-  background: var(--bg-muted);
+  background: var(--bg);
 }
 .connecting strong {
   margin-top: 6px;

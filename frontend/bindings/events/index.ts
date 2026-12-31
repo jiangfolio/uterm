@@ -64,6 +64,11 @@ export const SftpConnect = "sftp:connect";
 export const SftpProgress = "sftp:progress";
 
 /**
+ * Name of the custom event "sftp:transfer".
+ */
+export const SftpTransfer = "sftp:transfer";
+
+/**
  * Name of the custom event "snippets:changed".
  */
 export const SnippetsChanged = "snippets:changed";

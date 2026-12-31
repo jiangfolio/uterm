@@ -116,20 +116,27 @@ async function removeSnippet(item: any) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  font-size: 12px;
 }
 .toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+.toolbar :deep(.ui-input) {
+  font-size: 12px;
+  border-radius: 8px;
+}
 .group {
   display: grid;
   gap: 6px;
 }
 .group h4 {
-  margin: 4px 0 0;
+  margin: 0;
+  padding: 0 2px;
   font-size: 12px;
+  font-weight: 600;
   color: var(--text-muted);
 }
 .list {
@@ -137,16 +144,21 @@ async function removeSnippet(item: any) {
   min-height: 0;
   overflow: auto;
   display: grid;
-  gap: 6px;
+  gap: 12px;
   align-content: start;
 }
 .item {
   display: flex;
   align-items: center;
-  gap: 4px;
-  border: 1px solid var(--border);
-  border-radius: $radius-sm;
+  gap: 2px;
+  padding: 2px 4px 2px 2px;
+  border: 0;
+  border-radius: 10px;
   background: var(--bg);
+  box-shadow: var(--card-shadow);
+}
+.item:hover {
+  background: var(--bg-hover);
 }
 .main {
   flex: 1;
@@ -163,23 +175,31 @@ async function removeSnippet(item: any) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.main strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
 .main span {
   margin-top: 2px;
   color: var(--text-muted);
   font-size: 12px;
+  line-height: 1.3;
 }
 .icon {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: $radius-sm;
+  border-radius: 8px;
   background: transparent;
+  color: var(--text-muted);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 .icon:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
+  color: var(--text);
 }
 .hint {
   flex: 1;
@@ -189,5 +209,6 @@ async function removeSnippet(item: any) {
   justify-content: center;
   text-align: center;
   color: var(--text-muted);
+  font-size: 12px;
 }
 </style>

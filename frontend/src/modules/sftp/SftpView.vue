@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { Events } from "@wailsio/runtime";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, File, Folder, RefreshCw, Search, Server } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, ArrowUpDown, Eye, EyeOff, File, Folder, RefreshCw, Search, Server } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
@@ -13,6 +13,7 @@ import { confirmDialog, openFileEditor, pickHost, promptDialog } from "@/service
 import { onPanelShow, revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
 import { useSettingsStore } from "@/stores/settings";
+import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
 import type { FileEntry } from "@/types/models";
 
@@ -23,6 +24,7 @@ const props = defineProps({
 const hosts = useHostsStore();
 const settings = useSettingsStore();
 const win = useWindowStore();
+const transfer = useTransferStore();
 const showLocalHidden = ref(readHiddenPref("local"));
 const showRemoteHidden = ref(readHiddenPref("remote"));
 const { t } = useI18n();
@@ -38,6 +40,9 @@ const localFiles = ref<FileEntry[]>([]);
 const remoteFiles = ref<FileEntry[]>([]);
 const localError = ref("");
 const remoteError = ref("");
+const localLoading = ref(true);
+const remoteLoading = ref(false);
+const remoteConnecting = ref(false);
 const clientId = ref("");
 const selectedHost = ref("");
 const progress = ref("");
@@ -50,6 +55,9 @@ let stopSplit: (() => void) | null = null;
 let offConnect: (() => void) | null = null;
 let offShow: (() => void) | null = null;
 let connectSeq = 0;
+let localSeq = 0;
+let remoteSeq = 0;
+let doneTransfers = 0;
 
 /** 读取上次保存的左右分栏比例。 */
 function readSplitRatio() {
@@ -115,6 +123,43 @@ const localShown = () =>
 const remoteShown = () =>
   remoteFiles.value.filter((item) => item.name.toLowerCase().includes(remoteFilter.value.toLowerCase()));
 
+/** 按当前可见列表统计文件夹和文件数量。 */
+function statsText(items: FileEntry[]) {
+  const folders = items.filter((item) => item.is_dir).length;
+  return t("sftp.stats", { folders: String(folders), files: String(items.length - folders) });
+}
+
+/** 本地状态栏：加载中、错误或目录统计。 */
+function localStatusText() {
+  if (localLoading.value) {
+    return t("sftp.loading");
+  }
+  if (localError.value) {
+    return localError.value;
+  }
+  return statsText(localShown());
+}
+
+/** 远端状态栏：连接中、加载中、未连接、错误或目录统计。 */
+function remoteStatusText() {
+  if (remoteConnecting.value) {
+    return t("sftp.connecting");
+  }
+  if (!clientId.value) {
+    return t("sftp.disconnected");
+  }
+  if (remoteLoading.value) {
+    return t("sftp.loading");
+  }
+  if (remoteError.value) {
+    return remoteError.value;
+  }
+  if (progress.value) {
+    return verifying.value ? t("sftp.verifying") : t("sftp.transfer", { progress: progress.value });
+  }
+  return statsText(remoteShown());
+}
+
 /** 把新路径写入浏览历史，相同路径不重复记账。 */
 function rememberPath(stack: string[], index: number, path: string) {
   if (!path || stack[index] === path) {
@@ -126,23 +171,38 @@ function rememberPath(stack: string[], index: number, path: string) {
 }
 
 async function loadLocal(path?: string, remember = true) {
-  // 1. 解析目标路径并列出目录
-  // 2. 目录不存在或读取失败时清空列表并显示错误，避免静默保留旧内容
-  // 3. 成功后再写入浏览历史
-  const next = path || localPath.value || (await sftpApi.LocalHome());
-  localPath.value = next;
+  // 1. 记下本次请求序号，立刻进入加载态，避免目录切换看起来像卡住
+  // 2. 解析目标路径并列出目录；过期响应直接丢弃
+  // 3. 失败时清空列表并显示错误；成功后再写入浏览历史
+  const seq = ++localSeq;
+  localLoading.value = true;
   try {
-    localFiles.value = ((await sftpApi.ListLocal(localPath.value, showLocalHidden.value)) || []) as FileEntry[];
+    const next = path || localPath.value || (await sftpApi.LocalHome());
+    if (seq !== localSeq) {
+      return;
+    }
+    localPath.value = next;
+    const list = ((await sftpApi.ListLocal(localPath.value, showLocalHidden.value)) || []) as FileEntry[];
+    if (seq !== localSeq) {
+      return;
+    }
+    localFiles.value = list;
     localError.value = "";
+    if (remember) {
+      const hist = rememberPath(localHist.value, localHistIndex.value, next);
+      localHist.value = hist.stack;
+      localHistIndex.value = hist.index;
+    }
   } catch (err: any) {
+    if (seq !== localSeq) {
+      return;
+    }
     localFiles.value = [];
     localError.value = err?.message || t("sftp.pathMissing");
-    return;
-  }
-  if (remember) {
-    const hist = rememberPath(localHist.value, localHistIndex.value, next);
-    localHist.value = hist.stack;
-    localHistIndex.value = hist.index;
+  } finally {
+    if (seq === localSeq) {
+      localLoading.value = false;
+    }
   }
 }
 
@@ -164,10 +224,13 @@ async function chooseHost() {
 
 async function disconnectRemote() {
   connectSeq += 1;
+  remoteSeq += 1;
   selectedHost.value = "";
   remoteFiles.value = [];
   remoteError.value = "";
   remotePath.value = "";
+  remoteConnecting.value = false;
+  remoteLoading.value = false;
   if (!clientId.value) {
     return;
   }
@@ -186,6 +249,10 @@ async function connectHost(hostId: string) {
   }
   const seq = ++connectSeq;
   selectedHost.value = hostId;
+  remoteConnecting.value = true;
+  remoteLoading.value = true;
+  remoteError.value = "";
+  remoteFiles.value = [];
   if (clientId.value) {
     const current = clientId.value;
     clientId.value = "";
@@ -206,30 +273,47 @@ async function connectHost(hostId: string) {
     if (seq === connectSeq) {
       win.showToast(err?.message || t("sftp.connectFailed"));
     }
+  } finally {
+    if (seq === connectSeq) {
+      remoteConnecting.value = false;
+    }
   }
 }
 
 async function loadRemote(path?: string, remember = true) {
   // 1. 未连接时直接返回
-  // 2. 列出远端目录；失败时清空列表并显示错误
-  // 3. 成功后再写入浏览历史
+  // 2. 记下本次请求序号并进入加载态，过期响应不得覆盖新目录
+  // 3. 失败时清空列表并显示错误；成功后再写入浏览历史
   if (!clientId.value) {
     return;
   }
-  const next = path || remotePath.value;
-  remotePath.value = next;
+  const seq = ++remoteSeq;
+  const currentClient = clientId.value;
+  remoteLoading.value = true;
   try {
-    remoteFiles.value = ((await sftpApi.ListRemote(clientId.value, remotePath.value, showRemoteHidden.value)) || []) as FileEntry[];
+    const next = path || remotePath.value;
+    remotePath.value = next;
+    const list = ((await sftpApi.ListRemote(currentClient, remotePath.value, showRemoteHidden.value)) || []) as FileEntry[];
+    if (seq !== remoteSeq || currentClient !== clientId.value) {
+      return;
+    }
+    remoteFiles.value = list;
     remoteError.value = "";
+    if (remember) {
+      const hist = rememberPath(remoteHist.value, remoteHistIndex.value, next);
+      remoteHist.value = hist.stack;
+      remoteHistIndex.value = hist.index;
+    }
   } catch (err: any) {
+    if (seq !== remoteSeq || currentClient !== clientId.value) {
+      return;
+    }
     remoteFiles.value = [];
     remoteError.value = err?.message || t("sftp.pathMissing");
-    return;
-  }
-  if (remember) {
-    const hist = rememberPath(remoteHist.value, remoteHistIndex.value, next);
-    remoteHist.value = hist.stack;
-    remoteHistIndex.value = hist.index;
+  } finally {
+    if (seq === remoteSeq) {
+      remoteLoading.value = false;
+    }
   }
 }
 
@@ -359,11 +443,13 @@ async function onMenu(action: string) {
       await navigator.clipboard.writeText(entry.path);
       win.showToast(t("sftp.copied"));
     } else if (action === "upload" && !remote && clientId.value) {
-      await sftpApi.Upload(clientId.value, entry.path, joinPath(remotePath.value, entry.name, true));
-      await loadRemote();
+      await sftpApi.EnqueueUpload(clientId.value, entry.path, joinPath(remotePath.value, entry.name, true));
+      win.showToast(t("transfer.queued"));
+      void transfer.show();
     } else if (action === "download" && remote) {
-      await sftpApi.Download(clientId.value, entry.path, joinPath(localPath.value, entry.name, false));
-      await loadLocal();
+      await sftpApi.EnqueueDownload(clientId.value, entry.path, joinPath(localPath.value, entry.name, false));
+      win.showToast(t("transfer.queued"));
+      void transfer.show();
     }
   } catch (err: any) {
     win.showToast(translateError(err?.message || "", t("sftp.actionFailed")));
@@ -374,6 +460,17 @@ const offProgress = Events.On("sftp:progress", (ev: any) => {
   const data = ev?.data || ev || {};
   verifying.value = !data.done && data.phase === "verify";
   progress.value = data.done ? "" : `${data.written || 0} / ${data.total || 0}`;
+});
+const offTransfer = Events.On("sftp:transfer", (ev: any) => {
+  const jobs = Array.isArray(ev?.data) ? ev.data : Array.isArray(ev) ? ev : [];
+  const done = jobs.filter((item: any) => item?.status === "done").length;
+  if (done > doneTransfers) {
+    void loadLocal(localPath.value, false);
+    if (clientId.value) {
+      void loadRemote(remotePath.value, false);
+    }
+  }
+  doneTransfers = done;
 });
 
 onMounted(async () => {
@@ -429,6 +526,7 @@ function eventData(ev: any) {
 
 onUnmounted(() => {
   offProgress();
+  offTransfer();
   offConnect?.();
   offShow?.();
   stopSplit?.();
@@ -460,6 +558,9 @@ onUnmounted(() => {
           <UiButton icon :title="t('sftp.refresh')" @click="loadLocal()">
             <UiIcon :icon="RefreshCw" :size="15" />
           </UiButton>
+          <UiButton icon :title="t('sftp.transferCenter')" @click="transfer.show()">
+            <UiIcon :icon="ArrowUpDown" :size="15" />
+          </UiButton>
         </div>
       </header>
       <div class="nav">
@@ -476,33 +577,41 @@ onUnmounted(() => {
           @keyup.enter="loadLocal(localPath)"
         />
       </div>
-      <div v-if="localError" class="list-error">{{ localError }}</div>
-      <div v-else class="list" @contextmenu.prevent="openMenu($event, null, false)">
-        <table>
-          <colgroup>
-            <col class="col-name" />
-            <col class="col-time" />
-            <col class="col-size" />
-            <col class="col-kind" />
-          </colgroup>
-          <thead>
-            <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in localShown()"
-              :key="item.path"
-              @dblclick="openEntry(item, false)"
-              @contextmenu.prevent.stop="openMenu($event, item, false)"
-            >
-              <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
-              <td class="time">{{ item.mod_time || "--" }}</td>
-              <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
-              <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="body">
+        <div v-if="localError && !localLoading" class="list-error">{{ localError }}</div>
+        <div v-else class="list" :class="{ dim: localLoading && localFiles.length }" @contextmenu.prevent="openMenu($event, null, false)">
+          <table>
+            <colgroup>
+              <col class="col-name" />
+              <col class="col-time" />
+              <col class="col-size" />
+              <col class="col-kind" />
+            </colgroup>
+            <thead>
+              <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in localShown()"
+                :key="item.path"
+                @dblclick="openEntry(item, false)"
+                @contextmenu.prevent.stop="openMenu($event, item, false)"
+              >
+                <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
+                <td class="time">{{ item.mod_time || "--" }}</td>
+                <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
+                <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <!-- 进入目录或首次打开时盖一层加载，避免列表突然跳出 -->
+        <div v-if="localLoading" class="list-loading">
+          <span class="spinner" />
+          <span>{{ t("sftp.loading") }}</span>
+        </div>
       </div>
+      <footer class="status" :class="{ busy: localLoading }">{{ localStatusText() }}</footer>
     </section>
     <div
       class="splitter"
@@ -529,9 +638,12 @@ onUnmounted(() => {
           <UiButton icon :disabled="!clientId" :title="t('sftp.refresh')" @click="loadRemote()">
             <UiIcon :icon="RefreshCw" :size="15" />
           </UiButton>
+          <UiButton icon :title="t('sftp.transferCenter')" @click="transfer.show()">
+            <UiIcon :icon="ArrowUpDown" :size="15" />
+          </UiButton>
         </div>
       </header>
-      <div v-if="!clientId" class="empty">
+      <div v-if="!clientId && !remoteConnecting" class="empty">
         <p>{{ t("sftp.emptyTitle") }}</p>
         <p>{{ t("sftp.emptyHint") }}</p>
         <UiButton variant="primary" icon :title="t('sftp.selectHost')" @click="chooseHost">
@@ -553,36 +665,43 @@ onUnmounted(() => {
             @keyup.enter="loadRemote(remotePath)"
           />
         </div>
-        <div v-if="remoteError" class="list-error">{{ remoteError }}</div>
-        <div v-else class="list" @contextmenu.prevent="openMenu($event, null, true)">
-          <table>
-            <colgroup>
-              <col class="col-name" />
-              <col class="col-time" />
-              <col class="col-size" />
-              <col class="col-kind" />
-            </colgroup>
-            <thead>
-              <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="item in remoteShown()"
-                :key="item.path"
-                @dblclick="openEntry(item, true)"
-                @contextmenu.prevent.stop="openMenu($event, item, true)"
-              >
-                <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
-                <td class="time">{{ item.mod_time || "--" }}</td>
-                <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
-                <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="body">
+          <div v-if="remoteError && !remoteLoading && !remoteConnecting" class="list-error">{{ remoteError }}</div>
+          <div v-else class="list" :class="{ dim: (remoteLoading || remoteConnecting) && remoteFiles.length }" @contextmenu.prevent="openMenu($event, null, true)">
+            <table>
+              <colgroup>
+                <col class="col-name" />
+                <col class="col-time" />
+                <col class="col-size" />
+                <col class="col-kind" />
+              </colgroup>
+              <thead>
+                <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="item in remoteShown()"
+                  :key="item.path"
+                  @dblclick="openEntry(item, true)"
+                  @contextmenu.prevent.stop="openMenu($event, item, true)"
+                >
+                  <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
+                  <td class="time">{{ item.mod_time || "--" }}</td>
+                  <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
+                  <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <!-- 连接或列目录时显示加载，慢请求也能看到反馈 -->
+          <div v-if="remoteConnecting || remoteLoading" class="list-loading">
+            <span class="spinner" />
+            <span>{{ remoteConnecting ? t("sftp.connecting") : t("sftp.loading") }}</span>
+          </div>
         </div>
       </template>
+      <footer class="status" :class="{ busy: remoteConnecting || remoteLoading }">{{ remoteStatusText() }}</footer>
     </section>
-    <div v-if="progress" class="progress">{{ verifying ? t("sftp.verifying") : t("sftp.transfer", { progress }) }}</div>
     <ContextMenu
       v-if="menu"
       :x="menu.x"
@@ -601,6 +720,7 @@ onUnmounted(() => {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   position: relative;
+  background: var(--bg-elevated);
 }
 .sftp.splitting {
   cursor: col-resize;
@@ -664,10 +784,62 @@ header :deep(.ui-input) {
   color: var(--text-muted);
   font-size: 12px;
 }
+.body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
 .list {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+.list.dim {
+  opacity: 0.45;
+}
+.list-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+  pointer-events: none;
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.status {
+  flex-shrink: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  background: var(--bg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status.busy {
+  color: var(--text);
 }
 .list-error {
   flex: 1;
@@ -692,7 +864,7 @@ table {
 thead th {
   position: sticky;
   top: 0;
-  background: var(--bg);
+  background: var(--bg-elevated);
   z-index: 1;
 }
 th, td {
@@ -745,10 +917,5 @@ td.kind {
 }
 .empty p {
   margin: 0;
-}
-.progress {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
 }
 </style>

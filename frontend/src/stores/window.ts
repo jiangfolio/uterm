@@ -42,6 +42,10 @@ export const useWindowStore = defineStore("window", {
     activeTab(state) {
       return state.tabs.find((item) => item.id === state.activeTabId) || null;
     },
+    /** 主窗口才是完整工作台；拆出的窗口只显示终端。 */
+    workspace(state) {
+      return state.windowId === "main";
+    },
   },
   actions: {
     /** 独立面板窗口只需要平台信息。 */
@@ -66,9 +70,14 @@ export const useWindowStore = defineStore("window", {
         this.tabs = [tab];
         this.activeTabId = tab.id;
       }
-      this.tabs = ensureHostsTab(this.tabs);
+      // 主窗口补上主机标签；终端窗口保持后端给出的终端列表
+      if (this.windowId === "main") {
+        this.tabs = ensureHostsTab(this.tabs);
+      } else {
+        this.tabs = this.tabs.filter((tab) => tab.kind === "terminal" && tab.session_id);
+      }
       pending.forEach((tab) => {
-        if (!this.tabs.some((item) => item.id === tab.id)) {
+        if (this.windowId === "main" && !this.tabs.some((item) => item.id === tab.id)) {
           this.tabs.push(tab);
         }
       });
@@ -76,7 +85,7 @@ export const useWindowStore = defineStore("window", {
         this.activeTabId = pendingActive;
       }
       if (!this.tabs.some((item) => item.id === this.activeTabId)) {
-        this.activeTabId = this.tabs[0].id;
+        this.activeTabId = this.tabs[0]?.id || "";
       }
       await this.persist();
     },
@@ -97,8 +106,11 @@ export const useWindowStore = defineStore("window", {
       this.activeTabId = tabId;
       await this.persist();
     },
-    /** 打开或聚焦某类功能标签。 */
+    /** 打开或聚焦某类功能标签。终端窗口不打开主机等工作台页面。 */
     async openKind(kind: string, title: string) {
+      if (this.windowId !== "main" && kind !== "terminal") {
+        return null;
+      }
       const existing = this.tabs.find((item) => item.kind === kind && kind !== "terminal");
       if (existing) {
         await this.activate(existing.id);
@@ -187,9 +199,16 @@ export const useWindowStore = defineStore("window", {
         await terminalApi.CloseSession(tab.session_id);
       }
       this.tabs.splice(index, 1);
-      this.tabs = ensureHostsTab(this.tabs);
+      // 终端窗口关掉最后一个标签后直接关窗，不再回到主机页
+      if (this.windowId !== "main" && !this.tabs.length) {
+        await windowApi.ForceClose(this.windowId);
+        return;
+      }
+      if (this.windowId === "main") {
+        this.tabs = ensureHostsTab(this.tabs);
+      }
       if (this.activeTabId === tabId) {
-        this.activeTabId = this.tabs[Math.max(0, index - 1)]?.id || this.tabs[0].id;
+        this.activeTabId = this.tabs[Math.max(0, index - 1)]?.id || this.tabs[0]?.id || "";
       }
       await this.persist();
     },
@@ -208,6 +227,12 @@ export const useWindowStore = defineStore("window", {
           await terminalApi.CloseSession(tab.session_id);
         }
       }
+      if (this.windowId !== "main") {
+        this.tabs = [keep];
+        this.activeTabId = keep.id;
+        await this.persist();
+        return;
+      }
       const pinned = this.tabs.find((item) => isPinnedTab(item));
       this.tabs = ensureHostsTab(isPinnedTab(keep) ? (pinned ? [pinned] : []) : pinned ? [pinned, keep] : [keep]);
       this.activeTabId = this.tabs.some((item) => item.id === keep.id) ? keep.id : this.tabs[0].id;
@@ -222,6 +247,10 @@ export const useWindowStore = defineStore("window", {
         if (tab.session_id) {
           await terminalApi.CloseSession(tab.session_id);
         }
+      }
+      if (this.windowId !== "main") {
+        await windowApi.ForceClose(this.windowId);
+        return;
       }
       this.tabs = ensureHostsTab([]);
       this.activeTabId = this.tabs[0].id;

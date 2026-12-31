@@ -65,7 +65,7 @@ code {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
+  border-top: 0;
   background: var(--bg);
 }
 </style>

@@ -165,47 +165,47 @@ async function removeSnippet(item: any) {
 }
 .sidebar {
   width: $sidebar-width;
-  border-right: 1px solid var(--border);
-  background: var(--bg-muted);
-  padding: 12px 8px;
+  border-right: 0;
+  background: var(--bg-sidebar);
+  padding: 14px 10px;
   overflow: auto;
 }
 .side-title {
-  margin: 0 8px 10px;
+  margin: 0 10px 8px;
   font-size: 12px;
   color: var(--text-muted);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .nav {
   width: 100%;
   text-align: left;
   border: 0;
   background: transparent;
-  border-radius: $radius-sm;
+  border-radius: 10px;
   padding: 8px 10px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text-muted);
 }
 .nav:hover {
   background: var(--bg-hover);
+  color: var(--text);
 }
 .nav:active {
   background: var(--bg-press);
 }
 .nav.active {
   background: var(--bg-active);
-  color: var(--accent);
+  color: var(--text);
 }
 .main {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 16px 18px;
+  padding: 16px 20px 20px;
   overflow: auto;
-  background: var(--bg-muted);
+  background: var(--bg);
   display: flex;
   flex-direction: column;
 }
@@ -222,10 +222,11 @@ async function removeSnippet(item: any) {
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: $radius-sm;
+  border: 0;
+  border-radius: 10px;
   background: var(--bg-elevated);
   color: var(--text-muted);
+  box-shadow: var(--card-shadow);
 }
 .search :deep(.ui-input) {
   border: 0;
@@ -245,16 +246,15 @@ async function removeSnippet(item: any) {
   gap: 12px;
   min-height: 78px;
   padding: 14px 16px;
-  background: #fff;
-  border: 1px solid #c9d1d9;
-  border-radius: $radius-sm;
-  box-shadow: 0 1px 3px rgba(31, 35, 40, 0.06);
+  background: var(--bg-elevated);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--card-shadow);
   cursor: pointer;
 }
 .card:hover {
-  background: #fff;
-  border-color: var(--accent);
-  box-shadow: 0 2px 6px rgba(31, 35, 40, 0.08);
+  background: var(--bg-elevated);
+  box-shadow: 0 6px 16px rgba(28, 28, 30, 0.08), 0 0 0 1px rgba(28, 28, 30, 0.05);
 }
 .logo {
   width: 36px;

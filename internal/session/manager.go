@@ -160,6 +160,17 @@ func (m *Manager) Get(id string) (*Session, bool) {
 	return sess, ok
 }
 
+// Scrollback 返回会话当前滚动缓冲副本，供助手查看屏幕内容。
+func (m *Manager) Scrollback(id string) []byte {
+	sess, ok := m.Get(id)
+	if !ok || sess == nil {
+		return nil
+	}
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return append([]byte(nil), sess.scrollback...)
+}
+
 // Client 返回 SSH 客户端，供 SFTP 复用。
 func (m *Manager) Client(id string) (*ssh.Client, error) {
 	sess, ok := m.Get(id)

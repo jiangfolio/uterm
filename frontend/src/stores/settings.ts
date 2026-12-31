@@ -62,7 +62,7 @@ export const useSettingsStore = defineStore("settings", {
       this.applyTheme();
       applyLocale(this.values.language || "auto");
     },
-    /** 按 GitHub Light 应用外观。 */
+    /** 按黑白浅色主题应用外观。 */
     applyTheme() {
       this.resolvedTheme = "light";
       document.documentElement.setAttribute("data-theme", "light");

@@ -55,16 +55,24 @@ type Service struct {
 
 	mu      sync.Mutex
 	clients map[string]*remoteClient
+
+	jobMu     sync.Mutex
+	jobs      []*transferJob
+	jobNotify chan struct{}
+	pausedAll bool
 }
 
 // NewService 创建 SFTP 服务。
 func NewService(st *store.Store, manager *session.Manager, term *terminal.Service) *Service {
-	return &Service{
-		store:    st,
-		manager:  manager,
-		terminal: term,
-		clients:  map[string]*remoteClient{},
+	svc := &Service{
+		store:     st,
+		manager:   manager,
+		terminal:  term,
+		clients:   map[string]*remoteClient{},
+		jobNotify: make(chan struct{}, 1),
 	}
+	go svc.loopTransfers()
+	return svc
 }
 
 // SetApp 注入应用实例。
@@ -455,26 +463,22 @@ func removeRemoteAll(client *sftp.Client, target string) error {
 	return client.RemoveDirectory(target)
 }
 
-// Upload 上传本地文件到远端。
+// Upload 上传本地文件到远端，并等待该任务结束。
 func (s *Service) Upload(clientID, localPath, remotePath string) error {
-	// 1. 确认 SFTP 连接仍有效
-	// 2. 走带哈希校验的并发上传
-	item, err := s.remote(clientID)
+	job, err := s.EnqueueUpload(clientID, localPath, remotePath)
 	if err != nil {
 		return err
 	}
-	return s.copyFile(localPath, remotePath, true, item)
+	return s.waitJob(job.ID)
 }
 
-// Download 下载远端文件到本地。
+// Download 下载远端文件到本地，并等待该任务结束。
 func (s *Service) Download(clientID, remotePath, localPath string) error {
-	// 1. 确认 SFTP 连接仍有效
-	// 2. 走带哈希校验的并发下载
-	item, err := s.remote(clientID)
+	job, err := s.EnqueueDownload(clientID, remotePath, localPath)
 	if err != nil {
 		return err
 	}
-	return s.copyFile(remotePath, localPath, false, item)
+	return s.waitJob(job.ID)
 }
 
 // CloseRemote 关闭 SFTP 客户端。若会话由 SFTP 独立创建则一并关闭。

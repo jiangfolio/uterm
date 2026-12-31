@@ -7,6 +7,7 @@
 export interface ChatRequest {
     "session_id": string;
     "model_id": string;
+    "mode": string;
     "input": string;
     "history": HistoryItem[] | null;
 }
@@ -21,6 +22,8 @@ export interface Config {
     "current_model_id": string;
     "has_api_key": boolean;
     "mcp_servers": MCPServer[] | null;
+    "danger_commands": string[] | null;
+    "extreme_commands": string[] | null;
 }
 
 /**
@@ -95,4 +98,6 @@ export interface SaveRequest {
     "models": ModelConfig[] | null;
     "current_model_id": string;
     "mcp_servers": MCPServer[] | null;
+    "danger_commands": string[] | null;
+    "extreme_commands": string[] | null;
 }
