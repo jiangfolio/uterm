@@ -348,6 +348,7 @@ export default {
     agentExtremeCommands: "Extreme-risk commands",
     agentExtremeCommandsHint: "One rule per line. These still require confirmation in high-risk mode. Use * for any text.",
     agentCommandRulesHint: "For example rm or curl * | sh",
+    agentCommandRuleCount: "{count} rules",
     agentTest: "Test model",
     agentTestOk: "Model is reachable",
     agentTestFailed: "Model test failed",

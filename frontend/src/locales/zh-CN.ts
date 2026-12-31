@@ -348,6 +348,7 @@ export default {
     agentExtremeCommands: "极高风险命令",
     agentExtremeCommandsHint: "一行一条。高风险模式下仍需确认。可用 * 匹配任意文本。",
     agentCommandRulesHint: "例如 rm 或 curl * | sh",
+    agentCommandRuleCount: "{count} 条规则",
     agentTest: "测试模型",
     agentTestOk: "模型可用",
     agentTestFailed: "模型测试失败",

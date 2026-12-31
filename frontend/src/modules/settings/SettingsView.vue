@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
-import { BotMessageSquare, Palette, Plug, Search, Terminal } from "@lucide/vue";
+import { BotMessageSquare, FlaskConical, Palette, Plug, Search, Terminal, Trash2 } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { hidePanelWindow, onPanelShow, revealCurrentWindow } from "@/services/panel";
 import UiButton from "@/components/UiButton.vue";
@@ -343,6 +343,11 @@ function splitCommandRules(text: string) {
     .filter(Boolean);
 }
 
+/** 统计当前多行规则里实际生效的条数。 */
+function commandRuleCount(text: string) {
+  return splitCommandRules(text).length;
+}
+
 function inferPreset(provider: string, baseUrl: string) {
   const url = String(baseUrl || "").replace(/\/+$/, "");
   if (provider === "openai" && !url) {
@@ -576,7 +581,7 @@ function onProviderOrUrlEdit() {
               </div>
             </div>
             <p v-if="!agentForm.models.length" class="hint">{{ t("settings.agentModelEmpty") }}</p>
-            <!-- 每行横排：显示名、请求模型、上下文窗口、思考等级 -->
+            <!-- 每行横排：显示名、请求模型、上下文窗口、思考等级、测试、删除 -->
             <div v-for="(item, index) in agentForm.models" :key="item.id" class="model-card">
               <div class="model-row">
                 <label>
@@ -595,10 +600,12 @@ function onProviderOrUrlEdit() {
                   {{ t("settings.agentThinkingLevel") }}
                   <UiSelect v-model="item.thinking_level" :options="thinkingOptionsFor(item)" />
                 </label>
-              </div>
-              <div class="model-row-actions">
-                <UiButton :disabled="agentBusy" @click="testModel(item)">{{ t("settings.agentTest") }}</UiButton>
-                <UiButton variant="danger" @click="removeModel(index)">{{ t("settings.agentModelRemove") }}</UiButton>
+                <UiButton icon :disabled="agentBusy" :title="t('settings.agentTest')" @click="testModel(item)">
+                  <UiIcon :icon="FlaskConical" :size="15" />
+                </UiButton>
+                <UiButton icon variant="danger" :title="t('settings.agentModelRemove')" @click="removeModel(index)">
+                  <UiIcon :icon="Trash2" :size="15" />
+                </UiButton>
               </div>
             </div>
           </div>
@@ -607,14 +614,34 @@ function onProviderOrUrlEdit() {
               <span>{{ t("settings.agentDangerCommands") }}</span>
             </div>
             <p class="hint">{{ t("settings.agentDangerCommandsHint") }}</p>
-            <textarea v-model="agentForm.danger_commands_text" rows="8" :placeholder="t('settings.agentCommandRulesHint')" />
+            <!-- 危险命令：等宽多行输入，底部显示有效规则条数 -->
+            <div class="rules-box">
+              <textarea
+                v-model="agentForm.danger_commands_text"
+                class="rules"
+                rows="8"
+                spellcheck="false"
+                :placeholder="t('settings.agentCommandRulesHint')"
+              />
+              <span class="rules-count">{{ t("settings.agentCommandRuleCount", { count: commandRuleCount(agentForm.danger_commands_text) }) }}</span>
+            </div>
           </div>
           <div class="model-field">
             <div class="model-head">
               <span>{{ t("settings.agentExtremeCommands") }}</span>
             </div>
             <p class="hint">{{ t("settings.agentExtremeCommandsHint") }}</p>
-            <textarea v-model="agentForm.extreme_commands_text" rows="8" :placeholder="t('settings.agentCommandRulesHint')" />
+            <!-- 极高风险命令：同样按一行一条编辑 -->
+            <div class="rules-box">
+              <textarea
+                v-model="agentForm.extreme_commands_text"
+                class="rules"
+                rows="8"
+                spellcheck="false"
+                :placeholder="t('settings.agentCommandRulesHint')"
+              />
+              <span class="rules-count">{{ t("settings.agentCommandRuleCount", { count: commandRuleCount(agentForm.extreme_commands_text) }) }}</span>
+            </div>
           </div>
           <div class="agent-actions">
             <span v-if="agentHint" class="hint">{{ agentHint }}</span>
@@ -784,13 +811,38 @@ textarea {
   resize: vertical;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
-  border-radius: $radius-sm;
+  border-radius: 10px;
   padding: 8px 10px;
   outline: none;
+}
+textarea:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 }
 textarea:focus {
   border-color: var(--accent);
   box-shadow: var(--focus);
+}
+.rules-box {
+  position: relative;
+}
+.rules {
+  display: block;
+  min-height: 196px;
+  padding: 10px 12px 28px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 22px;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+.rules-count {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  pointer-events: none;
 }
 .agent-actions,
 .mcp-head,
@@ -807,8 +859,7 @@ textarea:focus {
 .model-head {
   justify-content: space-between;
 }
-.model-head-actions,
-.model-row-actions {
+.model-head-actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -824,8 +875,8 @@ textarea:focus {
 }
 .model-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 118px minmax(108px, 0.9fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 118px minmax(108px, 0.9fr) 32px 32px;
+  gap: 8px;
   align-items: end;
 }
 .model-row label {
