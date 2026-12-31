@@ -45,8 +45,6 @@ const remoteLoading = ref(false);
 const remoteConnecting = ref(false);
 const clientId = ref("");
 const selectedHost = ref("");
-const progress = ref("");
-const verifying = ref(false);
 const menu = ref<any>(null);
 const splitEl = ref<HTMLElement | null>(null);
 const splitRatio = ref(readSplitRatio());
@@ -154,10 +152,23 @@ function remoteStatusText() {
   if (remoteError.value) {
     return remoteError.value;
   }
-  if (progress.value) {
-    return verifying.value ? t("sftp.verifying") : t("sftp.transfer", { progress: progress.value });
-  }
   return statsText(remoteShown());
+}
+
+/** 传输中心收起且仍有任务时，状态栏改显示汇总进度。 */
+function showCollapsedProgress() {
+  return !transfer.open && transfer.liveJobs.length > 0;
+}
+
+/** 收起态状态栏文案：校验中或进行中的任务数与百分比。 */
+function collapsedProgressText() {
+  if (transfer.verifying) {
+    return t("sftp.verifying");
+  }
+  return t("sftp.transferProgress", {
+    count: String(transfer.liveJobs.length),
+    percent: String(transfer.livePercent),
+  });
 }
 
 /** 把新路径写入浏览历史，相同路径不重复记账。 */
@@ -445,22 +456,15 @@ async function onMenu(action: string) {
     } else if (action === "upload" && !remote && clientId.value) {
       await sftpApi.EnqueueUpload(clientId.value, entry.path, joinPath(remotePath.value, entry.name, true));
       win.showToast(t("transfer.queued"));
-      void transfer.show();
     } else if (action === "download" && remote) {
       await sftpApi.EnqueueDownload(clientId.value, entry.path, joinPath(localPath.value, entry.name, false));
       win.showToast(t("transfer.queued"));
-      void transfer.show();
     }
   } catch (err: any) {
     win.showToast(translateError(err?.message || "", t("sftp.actionFailed")));
   }
 }
 
-const offProgress = Events.On("sftp:progress", (ev: any) => {
-  const data = ev?.data || ev || {};
-  verifying.value = !data.done && data.phase === "verify";
-  progress.value = data.done ? "" : `${data.written || 0} / ${data.total || 0}`;
-});
 const offTransfer = Events.On("sftp:transfer", (ev: any) => {
   const jobs = Array.isArray(ev?.data) ? ev.data : Array.isArray(ev) ? ev : [];
   const done = jobs.filter((item: any) => item?.status === "done").length;
@@ -484,6 +488,7 @@ onMounted(async () => {
   } else {
     await hosts.load();
   }
+  transfer.listen();
   await loadLocal();
   const hostId = String(props.hostId || (isPanel ? params.get("host_id") || "" : ""));
   if (!isPanel) {
@@ -525,7 +530,6 @@ function eventData(ev: any) {
 }
 
 onUnmounted(() => {
-  offProgress();
   offTransfer();
   offConnect?.();
   offShow?.();
@@ -611,7 +615,17 @@ onUnmounted(() => {
           <span>{{ t("sftp.loading") }}</span>
         </div>
       </div>
-      <footer class="status" :class="{ busy: localLoading }">{{ localStatusText() }}</footer>
+      <footer
+        class="status"
+        :class="{ busy: localLoading || showCollapsedProgress(), progress: showCollapsedProgress() }"
+        @click="showCollapsedProgress() && transfer.show()"
+      >
+        <template v-if="showCollapsedProgress()">
+          <span class="status-text">{{ collapsedProgressText() }}</span>
+          <span class="bar" aria-hidden="true"><i :style="{ width: `${transfer.livePercent}%` }" /></span>
+        </template>
+        <template v-else>{{ localStatusText() }}</template>
+      </footer>
     </section>
     <div
       class="splitter"
@@ -700,7 +714,17 @@ onUnmounted(() => {
           </div>
         </div>
       </template>
-      <footer class="status" :class="{ busy: remoteConnecting || remoteLoading }">{{ remoteStatusText() }}</footer>
+      <footer
+        class="status"
+        :class="{ busy: remoteConnecting || remoteLoading || showCollapsedProgress(), progress: showCollapsedProgress() }"
+        @click="showCollapsedProgress() && transfer.show()"
+      >
+        <template v-if="showCollapsedProgress()">
+          <span class="status-text">{{ collapsedProgressText() }}</span>
+          <span class="bar" aria-hidden="true"><i :style="{ width: `${transfer.livePercent}%` }" /></span>
+        </template>
+        <template v-else>{{ remoteStatusText() }}</template>
+      </footer>
     </section>
     <ContextMenu
       v-if="menu"
@@ -840,6 +864,31 @@ header :deep(.ui-input) {
 }
 .status.busy {
   color: var(--text);
+}
+.status.progress {
+  gap: 8px;
+  cursor: pointer;
+}
+.status-text {
+  flex: none;
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status .bar {
+  flex: 1;
+  min-width: 48px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-muted);
+}
+.status .bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
 }
 .list-error {
   flex: 1;

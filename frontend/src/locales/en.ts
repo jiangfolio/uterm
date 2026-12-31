@@ -107,6 +107,7 @@ export default {
     pathMissing: "Directory does not exist",
     actionFailed: "Action failed",
     transfer: "Transfer {progress}",
+    transferProgress: "{count} transferring · {percent}%",
     verifying: "Verifying file",
     hashMismatch: "Transfer checksum failed; the original file was kept",
     folderTransfer: "Folders cannot be transferred",

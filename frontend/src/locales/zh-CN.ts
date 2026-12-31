@@ -107,6 +107,7 @@ export default {
     pathMissing: "目录不存在",
     actionFailed: "操作失败",
     transfer: "传输 {progress}",
+    transferProgress: "传输中 {count} 个 · {percent}%",
     verifying: "正在校验文件",
     hashMismatch: "传输校验失败，文件未替换",
     folderTransfer: "不能传输文件夹",

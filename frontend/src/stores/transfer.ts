@@ -25,6 +25,31 @@ export const useTransferStore = defineStore("transfer", {
     paused(state) {
       return state.jobs.some((item) => item.status === "paused" || item.status === "waiting");
     },
+    /** 仍在排队或传输中的任务，供收起后的状态栏汇总进度。 */
+    liveJobs(state) {
+      return state.jobs.filter((item) =>
+        item.status === "pending" || item.status === "running" || item.status === "paused" || item.status === "waiting",
+      );
+    },
+    verifying(): boolean {
+      return this.liveJobs.some((item: any) => item.phase === "verify");
+    },
+    livePercent(): number {
+      const jobs = this.liveJobs;
+      if (!jobs.length) {
+        return 0;
+      }
+      let written = 0;
+      let total = 0;
+      for (const item of jobs) {
+        written += Number(item.written) || 0;
+        total += Number(item.total) || 0;
+      }
+      if (total <= 0) {
+        return 0;
+      }
+      return Math.max(0, Math.min(100, Math.round((written * 100) / total)));
+    },
   },
   actions: {
     /** 打开传输中心并拉取最新任务。 */

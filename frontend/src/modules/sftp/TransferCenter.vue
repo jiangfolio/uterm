@@ -105,13 +105,21 @@ function statusText(item: any) {
   return t("transfer.failed");
 }
 
-function progressText(item: any) {
-  const total = Number(item.total) || 0;
-  const written = Number(item.written) || 0;
-  if (!total) {
-    return "";
+/** 单条任务进度百分比；已完成固定 100，避免结束后字节未对齐。 */
+function jobPercent(item: any) {
+  if (item?.status === "done") {
+    return 100;
   }
-  return `${written} / ${total}`;
+  const total = Number(item?.total) || 0;
+  if (total <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round(((Number(item?.written) || 0) * 100) / total)));
+}
+
+/** 进行中、暂停和已结束的任务都画出进度条，失败任务保留当时进度。 */
+function showBar(item: any) {
+  return item?.status !== "cancelled";
 }
 
 const banner = computed(() =>
@@ -187,7 +195,10 @@ onMounted(() => {
           <div class="main">
             <strong>{{ item.name }}</strong>
             <span>{{ item.host_name }} · {{ item.direction === "upload" ? t("transfer.upload") : t("transfer.download") }} · {{ statusText(item) }}</span>
-            <span v-if="progressText(item)">{{ progressText(item) }}</span>
+            <div v-if="showBar(item)" class="progress">
+              <span class="bar" aria-hidden="true"><i :style="{ width: `${jobPercent(item)}%` }" /></span>
+              <em>{{ jobPercent(item) }}%</em>
+            </div>
             <span v-if="item.error" class="error">{{ item.error }}</span>
           </div>
           <div class="row-actions">
@@ -430,6 +441,34 @@ header {
 }
 .main .error {
   color: var(--danger);
+}
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+}
+.progress .bar {
+  flex: 1;
+  min-width: 72px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-muted);
+}
+.progress .bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.progress em {
+  flex: none;
+  font-style: normal;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .row-actions {
   display: flex;
