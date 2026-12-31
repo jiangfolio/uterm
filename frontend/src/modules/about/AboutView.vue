@@ -65,7 +65,7 @@ async function close() {
       </button>
       <strong>{{ t("app.name") }}</strong>
       <p>{{ t("about.desc") }}</p>
-      <p class="ver">{{ t("about.version", { version: "0.1.1" }) }}</p>
+      <p class="ver">{{ t("about.version", { version: "0.1.2" }) }}</p>
       <p class="repos">
         <button v-for="item in repoLinks" :key="item.url" type="button" class="link" @click="openRepo(item.url)">
           {{ item.label }}

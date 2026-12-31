@@ -6,7 +6,7 @@
 name: "uterm"
 arch: ${GOARCH}
 platform: "linux"
-version: "0.1.1"
+version: "0.1.2"
 section: "net"
 priority: "optional"
 maintainer: "UTerm <uterm@localhost>"
