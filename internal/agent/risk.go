@@ -12,6 +12,9 @@ const (
 	modeLow    = "low"
 	modeMedium = "medium"
 	modeHigh   = "high"
+
+	agentModePlan  = "plan"
+	agentModeReact = "agent"
 )
 
 type commandRisk int
@@ -261,7 +264,7 @@ func phraseMatch(text, pattern string) bool {
 	}
 }
 
-/** 把前端传来的模式收成受支持的取值。 */
+/** 把前端传来的风险模式收成受支持的取值。 */
 func normalizeMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case modeLow, modeMedium, modeHigh:
@@ -271,12 +274,20 @@ func normalizeMode(mode string) string {
 	}
 }
 
-/** 判断当前模式是否允许执行终端命令。 */
+/** 把前端传来的代理模式收成 Plan 或 Agent。 */
+func normalizeAgentMode(mode string) string {
+	if strings.ToLower(strings.TrimSpace(mode)) == agentModePlan {
+		return agentModePlan
+	}
+	return agentModeReact
+}
+
+/** 判断当前风险模式是否允许执行终端命令。 */
 func modeAllowsCommand(mode string) bool {
 	return normalizeMode(mode) != modeQA
 }
 
-/** 按模式决定这条命令是否必须先让用户确认。 */
+/** 按风险模式决定这条命令是否必须先让用户确认。 */
 func commandNeedsConfirm(mode, command string, policy commandPolicy) bool {
 	// 1. 问答模式一律不自动执行
 	// 2. 低风险只放行只读检查
@@ -458,7 +469,7 @@ func hasFlagPrefix(args []string, prefix string) bool {
 	return false
 }
 
-/** 按模式生成系统提示词，说明能不能看终端、能不能执行命令。 */
+/** 按风险模式生成系统提示词，说明能不能看终端、能不能执行命令。 */
 func promptForMode(mode string) string {
 	base := `You are UTerm's terminal assistant. Help the user operate the selected SSH or local terminal.
 Call get_terminal_context once at the start of a task, then reuse that result. The context includes recent on-screen terminal output.
@@ -472,6 +483,40 @@ Explain results clearly. If there is no active terminal, say so instead of inven
 	case modeHigh:
 		return base + "\nYou are in high-risk agent mode. Most commands may run automatically. Extreme-risk commands such as recursive root deletes, disk writes, reboot and remote pipe-to-shell still require user confirmation."
 	default:
-		return base + "\nYou are in question-answer mode. Do not call run_terminal_command. Only analyze the terminal context and answer. If a command is required, tell the user to switch to agent mode."
+		return base + "\nYou are in question-answer mode. Do not call run_terminal_command. Only analyze the terminal context and answer. If a command is required, tell the user to switch to a risk mode that can run commands."
 	}
+}
+
+/** Planner 提示词：只根据目标和终端上下文写出分步计划，不执行命令。 */
+func promptForPlanner() string {
+	return `You are UTerm's planner. Read the user goal and the terminal context, then write an executable plan.
+Do not run commands and do not change the system.
+Reply with JSON only, no markdown fence:
+{"steps":[{"title":"short step title","detail":"what to do and how to judge success"}]}
+Use 2 to 8 steps. Write titles and details in the user's language.`
+}
+
+/** 单步执行提示词：只完成当前计划步骤。 */
+func promptForPlanStep(risk, goal, title, detail string, index, total int) string {
+	return promptForMode(risk) + fmt.Sprintf(`
+You are executing a Plan-and-Execute workflow.
+User goal: %s
+Current step %d/%d: %s
+Step detail: %s
+Only complete this step. Then report the result clearly. Do not start later steps.`, goal, index, total, title, detail)
+}
+
+/** 重规划提示词：根据已完成步骤的结果改写剩余步骤。 */
+func promptForReplan() string {
+	return `You are UTerm's replanner. A plan step failed or diverged.
+Reply with JSON only, no markdown fence:
+{"steps":[{"title":"short step title","detail":"what to do and how to judge success"}]}
+Return only the remaining steps. If the goal is already done or cannot continue, return {"steps":[]}.
+Write titles and details in the user's language.`
+}
+
+/** 计划执行结束后的汇总提示词。 */
+func promptForPlanSummary() string {
+	return `Summarize the Plan-and-Execute run for the user. Use the goal, plan steps and step results.
+Do not call tools. Reply in the user's language with a normal final answer.`
 }

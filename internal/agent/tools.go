@@ -34,20 +34,21 @@ type contextTool struct {
 }
 
 type commandTool struct {
-	svc       *Service
-	chatID    string
-	sessionID string
-	mode      string
+	svc          *Service
+	chatID       string
+	sessionID    string
+	mode         string
+	allowCommand bool
 }
 
 type commandArgs struct {
 	Command string `json:"command"`
 }
 
-func newBuiltinTools(svc *Service, chatID, sessionID, mode string) []tool.BaseTool {
+func newBuiltinTools(svc *Service, chatID, sessionID, mode string, allowCommand bool) []tool.BaseTool {
 	return []tool.BaseTool{
 		&contextTool{svc: svc, sessionID: sessionID},
-		&commandTool{svc: svc, chatID: chatID, sessionID: sessionID, mode: normalizeMode(mode)},
+		&commandTool{svc: svc, chatID: chatID, sessionID: sessionID, mode: normalizeMode(mode), allowCommand: allowCommand},
 	}
 }
 
@@ -112,8 +113,8 @@ func (t *commandTool) InvokableRun(ctx context.Context, argumentsInJSON string, 
 	if utf8.RuneCountInString(command) > maxCommandLen {
 		return "", fmt.Errorf("命令过长")
 	}
-	if !modeAllowsCommand(t.mode) {
-		return "当前是问答模式，不会执行命令。请让用户切换到代理模式。", nil
+	if !t.allowCommand || !modeAllowsCommand(t.mode) {
+		return "当前不会执行命令。请让用户切换到可执行的风险模式后再试。", nil
 	}
 	if t.svc == nil || t.svc.manager == nil || t.sessionID == "" {
 		return "当前没有可用终端，无法执行命令。", nil

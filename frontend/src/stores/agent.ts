@@ -62,7 +62,7 @@ export const useAgentStore = defineStore("agent", {
         model_id: chat.model_id || "",
         updated_at: chat.updated_at,
         messages: (chat.messages || [])
-          .filter((item: any) => item.id !== "welcome" && (item.role === "user" || item.role === "assistant" || item.role === "command"))
+          .filter((item: any) => item.id !== "welcome" && (item.role === "user" || item.role === "assistant" || item.role === "command" || item.role === "plan"))
           .slice(-maxMessages),
       }));
       localStorage.setItem(storageKey, JSON.stringify(payload));

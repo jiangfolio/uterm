@@ -8,6 +8,7 @@ export interface ChatRequest {
     "session_id": string;
     "model_id": string;
     "mode": string;
+    "agent_mode": string;
     "input": string;
     "history": HistoryItem[] | null;
 }

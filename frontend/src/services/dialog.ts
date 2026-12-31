@@ -1,6 +1,7 @@
 import { Events } from "@wailsio/runtime";
 import { hostsApi, windowApi } from "@/services/api";
 import { i18n } from "@/i18n";
+import { useAppDialogStore } from "@/stores/appDialog";
 import { useHostPickerStore } from "@/stores/hostPicker";
 import { useWindowStore } from "@/stores/window";
 
@@ -72,27 +73,14 @@ export async function openDialog(spec: any) {
   return result;
 }
 
-/** 输入弹窗，取消时返回 null。 */
+/** 输入弹窗，取消时返回 null。盖在当前窗口上，不再另开系统窗口。 */
 export async function promptDialog(title: string, value = "") {
-  const result = await openDialog({
-    kind: "prompt",
-    title,
-    payload: JSON.stringify({ value, placeholder: title }),
-  });
-  if (!result?.ok) {
-    return null;
-  }
-  return String(result.value || "");
+  return useAppDialogStore().prompt(title, value);
 }
 
-/** 确认弹窗。 */
+/** 确认弹窗。盖在当前窗口上，不再另开系统窗口。 */
 export async function confirmDialog(title: string, message: string, danger = false) {
-  const result = await openDialog({
-    kind: "confirm",
-    title,
-    payload: JSON.stringify({ message, danger }),
-  });
-  return Boolean(result?.ok);
+  return useAppDialogStore().confirm(title, message, danger);
 }
 
 /** 打开 SFTP 在线编辑窗口。 */

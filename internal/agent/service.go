@@ -54,6 +54,7 @@ type ChatRequest struct {
 	SessionID string        `json:"session_id"`
 	ModelID   string        `json:"model_id"`
 	Mode      string        `json:"mode"`
+	AgentMode string        `json:"agent_mode"`
 	Input     string        `json:"input"`
 	History   []HistoryItem `json:"history"`
 }
@@ -250,7 +251,11 @@ func (s *Service) ChatStream(req ChatRequest) (string, error) {
 	s.mu.Lock()
 	s.chats[chatID] = &chatRun{cancel: cancel}
 	s.mu.Unlock()
-	go s.runChat(ctx, chatID, req.SessionID, normalizeMode(req.Mode), input, req.History, cfg)
+	risk := normalizeMode(req.Mode)
+	if strings.TrimSpace(req.SessionID) == "" {
+		risk = modeQA
+	}
+	go s.runChat(ctx, chatID, req.SessionID, normalizeAgentMode(req.AgentMode), risk, input, req.History, cfg)
 	return chatID, nil
 }
 
@@ -354,7 +359,7 @@ func (s *Service) cancelAllChats() {
 	}
 }
 
-func (s *Service) runChat(ctx context.Context, chatID, sessionID, mode, input string, history []HistoryItem, cfg storedConfig) {
+func (s *Service) runChat(ctx context.Context, chatID, sessionID, agentMode, risk, input string, history []HistoryItem, cfg storedConfig) {
 	defer s.finishChat(chatID)
 	apiKey, err := decryptAPIKey(s.vault, cfg.APIKeyCipher)
 	if err != nil {
@@ -366,17 +371,38 @@ func (s *Service) runChat(ctx context.Context, chatID, sessionID, mode, input st
 		s.emit(Event{ChatID: chatID, Type: "error", Error: err.Error()})
 		return
 	}
+	if agentMode == agentModePlan {
+		s.runPlan(ctx, chatID, sessionID, risk, input, history, cfg, cm)
+		return
+	}
+	if _, err := s.runReact(ctx, chatID, sessionID, risk, true, true, input, history, cfg, cm); err != nil {
+		return
+	}
+	s.emit(Event{ChatID: chatID, Type: "done"})
+}
+
+// runReact 跑一轮 ReAct。reportFail 为 false 时不向界面报错收尾，供 Plan 逐步执行复用。
+func (s *Service) runReact(ctx context.Context, chatID, sessionID, risk string, allowCommand, reportFail bool, input string, history []HistoryItem, cfg storedConfig, cm model.ToolCallingChatModel) (string, error) {
+	// 1. 按当前风险装载内置工具和 MCP
+	// 2. 流式跑 ReAct，边推思考、正文和工具事件
+	// 3. 收集本轮正文，失败时按原规则收尾
 	bundle, err := loadMCPTools(ctx, cfg.MCPServers)
 	if err != nil {
-		s.emit(Event{ChatID: chatID, Type: "error", Error: err.Error()})
-		return
+		if reportFail {
+			s.emit(Event{ChatID: chatID, Type: "error", Error: err.Error()})
+		}
+		return "", err
 	}
 	defer bundle.close()
 
-	tools := append([]tool.BaseTool{}, newBuiltinTools(s, chatID, sessionID, mode)...)
-	tools = append(tools, bundle.tools...)
+	allow := allowCommand && modeAllowsCommand(risk)
+	tools := append([]tool.BaseTool{}, newBuiltinTools(s, chatID, sessionID, risk, allow)...)
+	if allow {
+		tools = append(tools, bundle.tools...)
+	}
 	seenCalls := map[string]struct{}{}
 	var seenMu sync.Mutex
+	reply := &replyBuf{}
 	agent, err := react.NewAgent(ctx, &react.AgentConfig{
 		ToolCallingModel: cm,
 		ToolsConfig:      compose.ToolsNodeConfig{Tools: tools},
@@ -408,6 +434,7 @@ func (s *Service) runChat(ctx context.Context, chatID, sessionID, mode, input st
 					s.emit(Event{ChatID: chatID, Type: "reasoning", Reasoning: reasoning})
 				}
 				if msg.Content != "" {
+					reply.add(msg.Content)
 					s.emit(Event{ChatID: chatID, Type: "text", Text: msg.Content})
 				}
 				if len(msg.ToolCalls) > 0 {
@@ -418,11 +445,13 @@ func (s *Service) runChat(ctx context.Context, chatID, sessionID, mode, input st
 		},
 	})
 	if err != nil {
-		s.emit(Event{ChatID: chatID, Type: "error", Error: err.Error()})
-		return
+		if reportFail {
+			s.emit(Event{ChatID: chatID, Type: "error", Error: err.Error()})
+		}
+		return "", err
 	}
 
-	messages := buildMessages(cfg, history, input, mode)
+	messages := buildMessages(cfg, history, input, risk)
 	opt, future := react.WithMessageFuture()
 	trace := &runTrace{}
 	// agent.Stream 会跑完整轮 ReAct，工具确认期间不会返回；必须并行消费 MessageFuture
@@ -436,15 +465,42 @@ func (s *Service) runChat(ctx context.Context, chatID, sessionID, mode, input st
 		if futErr != nil {
 			log.Printf("agent stream chat=%s err=%v", chatID, futErr)
 		}
-		s.finishRunError(ctx, chatID, cm, messages, trace, err)
-		return
+		if reportFail {
+			s.finishRunError(ctx, chatID, cm, messages, trace, err)
+		}
+		return reply.String(), err
 	}
 	go drainStream(stream)
 	if err := <-futureDone; err != nil {
-		s.finishRunError(ctx, chatID, cm, messages, trace, err)
+		if reportFail {
+			s.finishRunError(ctx, chatID, cm, messages, trace, err)
+		}
+		return reply.String(), err
+	}
+	return reply.String(), nil
+}
+
+type replyBuf struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *replyBuf) add(text string) {
+	if b == nil || text == "" {
 		return
 	}
-	s.emit(Event{ChatID: chatID, Type: "done"})
+	b.mu.Lock()
+	b.text.WriteString(text)
+	b.mu.Unlock()
+}
+
+func (b *replyBuf) String() string {
+	if b == nil {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.TrimSpace(b.text.String())
 }
 
 // finishRunError 处理一轮对话失败：取消视为结束，步数用尽则先总结已有结果。

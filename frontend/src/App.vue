@@ -18,6 +18,7 @@ const DialogView = defineAsyncComponent(() => import("@/modules/dialog/DialogVie
 const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"));
 const TransferCenter = defineAsyncComponent(() => import("@/modules/sftp/TransferCenter.vue"));
 const HostPicker = defineAsyncComponent(() => import("@/modules/hosts/HostPicker.vue"));
+const AppDialog = defineAsyncComponent(() => import("@/modules/dialog/AppDialog.vue"));
 
 const win = useWindowStore();
 const hosts = useHostsStore();
@@ -109,6 +110,7 @@ onUnmounted(() => {
     <AppShell />
     <HostPicker />
   </template>
+  <AppDialog />
 </template>
 
 <style scoped lang="scss">

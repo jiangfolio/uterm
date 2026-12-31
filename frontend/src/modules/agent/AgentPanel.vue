@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { Events } from "@wailsio/runtime";
-import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Eye, Plus, Search, Settings, Square, Terminal, Trash2, X } from "@lucide/vue";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Eye, Infinity, ListTodo, Plus, Search, Settings, Square, Terminal, Trash2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
@@ -31,10 +31,12 @@ const confirmQueue: any[] = [];
 const historyOpen = ref(false);
 const sessionId = ref("");
 const mode = ref(readMode());
+const agentMode = ref(readAgentMode());
 const connOpen = ref(false);
 const modeOpen = ref(false);
 const modelOpen = ref(false);
-const plusOpen = ref(false);
+const agentOpen = ref(false);
+const pendingPlan = ref<any>(null);
 const modelQuery = ref("");
 const provider = ref("");
 const openMap = reactive<Record<string, boolean>>({});
@@ -46,7 +48,7 @@ const runPhase = ref("");
 let eventChain = Promise.resolve();
 
 const messages = computed(() => agent.messages);
-const canSend = computed(() => Boolean(draft.value.trim()) && !busy.value && configured.value && !pendingConfirm.value);
+const canSend = computed(() => Boolean(draft.value.trim()) && !busy.value && configured.value && !pendingConfirm.value && !pendingPlan.value);
 const connections = computed(() =>
   win.tabs
     .filter((tab) => tab.kind === "terminal" && tab.session_id && !win.closedSessions[tab.session_id])
@@ -66,7 +68,16 @@ const modeLabel = computed(() => {
   if (currentMode.value === "high") return t("agent.modeHigh");
   return t("agent.modeQA");
 });
-const modeHint = computed(() => (currentMode.value === "qa" ? t("agent.qaHint") : t("agent.agentHint")));
+const agentModeLabel = computed(() => (agentMode.value === "plan" ? t("agent.modePlan") : t("agent.modeAgent")));
+const modeHint = computed(() => {
+  if (currentMode.value === "qa") {
+    return t("agent.qaHint");
+  }
+  if (agentMode.value === "plan") {
+    return t("agent.planHint");
+  }
+  return t("agent.agentHint");
+});
 const currentModel = computed(() => modelOptions.value.find((item: any) => item.id === currentModelId.value) || null);
 const currentModelName = computed(() => currentModel.value?.model_name || currentModel.value?.model || t("agent.selectModel"));
 const filteredModels = computed(() => {
@@ -90,7 +101,7 @@ const loadingHint = computed(() => {
   // 1. 确认框或历史页打开时不叠加载提示
   // 2. 命令执行中优先提示正在执行
   // 3. 只有当前助手正在吐正文时才显示正在回复，其余等待一律显示正在思考
-  if (!busy.value || pendingConfirm.value || historyOpen.value) {
+  if (!busy.value || pendingConfirm.value || pendingPlan.value || historyOpen.value) {
     return "";
   }
   const running = messages.value.some((item) => item.role === "command" && item.status === "running");
@@ -140,8 +151,8 @@ async function scrollBottom() {
 
 function historyPayload() {
   return messages.value
-    .filter((item) => item.id !== "welcome" && (item.role === "user" || item.role === "assistant") && (item.text || item.thinking))
-    .map((item) => ({ role: item.role, content: item.text || "", reasoning: item.thinking || "" }));
+    .filter((item) => item.id !== "welcome" && (item.role === "user" || item.role === "assistant" || item.role === "plan") && (item.text || item.thinking))
+    .map((item) => ({ role: item.role === "plan" ? "assistant" : item.role, content: item.text || "", reasoning: item.thinking || "" }));
 }
 
 function currentAssistant() {
@@ -281,6 +292,9 @@ function transcriptBlocks() {
       return false;
     }
     if (item.role === "assistant" && !item.text && !item.thinking) {
+      return false;
+    }
+    if (item.role === "plan" && !item.text && !(item.steps || []).length) {
       return false;
     }
     return true;
@@ -427,6 +441,7 @@ async function handleEvent(raw: any) {
   }
   if (ev.type === "error") {
     clearConfirms();
+    pendingPlan.value = null;
     messages.value.push({ id: `e-${Date.now()}`, role: "assistant", text: errorText(ev.error) });
     busy.value = false;
     chatId.value = "";
@@ -436,8 +451,38 @@ async function handleEvent(raw: any) {
     void scrollBottom();
     return;
   }
+  if (ev.type === "plan") {
+    const steps = parsePlanSteps(ev.arguments);
+    const item = {
+      id: `p-${ev.prompt_id || Date.now()}`,
+      role: "plan",
+      text: ev.text || "",
+      steps,
+      current: 0,
+      prompt_id: ev.prompt_id || "",
+    };
+    messages.value.push(item);
+    pendingPlan.value = ev.prompt_id ? item : null;
+    assistantId.value = "";
+    runPhase.value = ev.prompt_id ? "thinking" : "";
+    agent.touch();
+    void scrollBottom();
+    return;
+  }
+  if (ev.type === "plan_step" || ev.type === "replan") {
+    const hit = [...messages.value].reverse().find((item) => item.role === "plan");
+    if (hit) {
+      hit.steps = parsePlanSteps(ev.arguments) || hit.steps;
+      hit.text = ev.type === "replan" ? ev.text || hit.text : hit.text;
+      hit.current = Number(ev.command) || hit.current || 0;
+    }
+    agent.touch();
+    void scrollBottom();
+    return;
+  }
   if (ev.type === "done") {
     clearConfirms();
+    pendingPlan.value = null;
     busy.value = false;
     chatId.value = "";
     assistantId.value = "";
@@ -563,6 +608,7 @@ async function send(text = draft.value) {
   assistantId.value = "";
   runPhase.value = "thinking";
   clearConfirms();
+  pendingPlan.value = null;
   pendingEvents.length = 0;
   agent.touch();
   await scrollBottom();
@@ -571,6 +617,7 @@ async function send(text = draft.value) {
       session_id: boundSession,
       model_id: currentModelId.value,
       mode: boundSession ? mode.value : "qa",
+      agent_mode: agentMode.value,
       input: content,
       history,
     });
@@ -584,6 +631,7 @@ async function send(text = draft.value) {
     runPhase.value = "";
     pendingEvents.length = 0;
     clearConfirms();
+    pendingPlan.value = null;
     messages.value.push({ id: `e-${Date.now()}`, role: "assistant", text: errorText(err) });
     agent.touch();
     await scrollBottom();
@@ -592,6 +640,7 @@ async function send(text = draft.value) {
 
 async function stop() {
   clearConfirms();
+  pendingPlan.value = null;
   if (!chatId.value) {
     return;
   }
@@ -650,10 +699,49 @@ function onWindowFocus() {
   void loadConfig();
 }
 
-/** 读取上次选择的代理模式。 */
+/** 读取上次选择的风险模式。 */
 function readMode() {
   const raw = String(localStorage.getItem("uterm.agent.mode") || "qa");
   return raw === "low" || raw === "medium" || raw === "high" ? raw : "qa";
+}
+
+/** 读取上次选择的 Plan 或 Agent 模式。 */
+function readAgentMode() {
+  return String(localStorage.getItem("uterm.agent.agent_mode") || "") === "plan" ? "plan" : "agent";
+}
+
+/** 切换 Plan 或 Agent。 */
+function setAgentMode(next: string) {
+  agentMode.value = next === "plan" ? "plan" : "agent";
+  localStorage.setItem("uterm.agent.agent_mode", agentMode.value);
+  agentOpen.value = false;
+}
+
+/** 解析后端给出的计划步骤。 */
+function parsePlanSteps(raw: any) {
+  const data = parseJSON(raw);
+  const list = Array.isArray(data?.steps) ? data.steps : [];
+  return list
+    .map((item: any) => ({
+      title: String(item?.title || item?.detail || "").trim(),
+      detail: String(item?.detail || "").trim(),
+    }))
+    .filter((item: any) => item.title);
+}
+
+/** 确认或取消执行当前计划。 */
+async function resolvePlan(accept: boolean) {
+  const current = pendingPlan.value;
+  if (!current?.prompt_id) {
+    return;
+  }
+  pendingPlan.value = null;
+  try {
+    await agentApi.ResolveTool(current.prompt_id, accept);
+  } catch (err: any) {
+    pendingPlan.value = current;
+    win.showToast(err?.message || t("agent.confirmFailed"));
+  }
 }
 
 /** 切换问答或代理风险模式。 */
@@ -682,7 +770,7 @@ function closeMenus(event?: Event) {
   connOpen.value = false;
   modeOpen.value = false;
   modelOpen.value = false;
-  plusOpen.value = false;
+  agentOpen.value = false;
 }
 
 watch(
@@ -770,6 +858,19 @@ onUnmounted(() => {
             <UiIcon :icon="Copy" :size="13" />
           </button>
         </article>
+        <article v-else-if="block.role === 'plan'" class="plan-card">
+          <strong>{{ t("agent.planTitle") }}</strong>
+          <ol>
+            <li v-for="(step, index) in block.steps || []" :key="`${block.id}-${index}`" :class="{ current: Number(block.current) === Number(index) + 1 }">
+              <span>{{ step.title }}</span>
+              <small v-if="step.detail && step.detail !== step.title">{{ step.detail }}</small>
+            </li>
+          </ol>
+          <div v-if="pendingPlan?.id === block.id" class="confirm-actions">
+            <UiButton @click="resolvePlan(false)">{{ t("agent.cancelPlan") }}</UiButton>
+            <UiButton variant="primary" @click="resolvePlan(true)">{{ t("agent.executePlan") }}</UiButton>
+          </div>
+        </article>
         <article v-else-if="block.role === 'commands'" class="cmd-group">
           <button type="button" class="fold" @click="toggleOpen(block.id, false)">
             <UiIcon :icon="isOpen(block.id, false) ? ChevronDown : ChevronRight" :size="14" />
@@ -842,7 +943,7 @@ onUnmounted(() => {
     </div>
     <div v-if="!historyOpen" class="composer-wrap">
       <div class="conn-wrap">
-        <button type="button" class="chip conn" :disabled="busy" @click.stop="connOpen = !connOpen; modeOpen = false; modelOpen = false">
+        <button type="button" class="chip conn" :disabled="busy" @click.stop="connOpen = !connOpen; modeOpen = false; modelOpen = false; agentOpen = false">
           <UiIcon v-if="!selectedConnection" :icon="Terminal" :size="14" />
           <OsLogo v-else class="conn-logo" :os-id="selectedConnection.os_id" />
           <span>{{ selectedConnection?.label || t("agent.noConnection") }}</span>
@@ -878,16 +979,31 @@ onUnmounted(() => {
       />
       <div class="composer">
         <div class="plus-wrap">
-          <button type="button" class="icon-btn" :title="t('agent.newChat')" @click.stop="plusOpen = !plusOpen">
-            <UiIcon :icon="Plus" :size="16" />
+          <button type="button" class="chip" :disabled="busy" :title="agentModeLabel" @click.stop="agentOpen = !agentOpen; modeOpen = false; connOpen = false; modelOpen = false">
+            <UiIcon :icon="agentMode === 'plan' ? ListTodo : Infinity" :size="14" />
+            <span>{{ agentModeLabel }}</span>
           </button>
-          <div v-if="plusOpen" class="menu plus-menu" @pointerdown.stop>
-            <button type="button" :disabled="busy" @click="startNewChat(); plusOpen = false">{{ t("agent.newChat") }}</button>
-            <button type="button" @click="historyOpen = true; plusOpen = false">{{ t("agent.history") }}</button>
+          <div v-if="agentOpen" class="menu plus-menu" @pointerdown.stop>
+            <button type="button" :class="{ active: agentMode === 'plan' }" @click="setAgentMode('plan')">
+              <UiIcon :icon="ListTodo" :size="15" />
+              <span>
+                <strong>{{ t("agent.modePlan") }}</strong>
+                <small>{{ t("agent.modePlanDesc") }}</small>
+              </span>
+              <UiIcon v-if="agentMode === 'plan'" :icon="Check" :size="14" />
+            </button>
+            <button type="button" :class="{ active: agentMode === 'agent' }" @click="setAgentMode('agent')">
+              <UiIcon :icon="Infinity" :size="15" />
+              <span>
+                <strong>{{ t("agent.modeAgent") }}</strong>
+                <small>{{ t("agent.modeAgentDesc") }}</small>
+              </span>
+              <UiIcon v-if="agentMode === 'agent'" :icon="Check" :size="14" />
+            </button>
           </div>
         </div>
         <div class="mode-wrap">
-          <button type="button" class="chip" :disabled="busy || !sessionId" @click.stop="modeOpen = !modeOpen; connOpen = false; modelOpen = false">
+          <button type="button" class="chip" :disabled="busy || !sessionId" @click.stop="modeOpen = !modeOpen; connOpen = false; modelOpen = false; agentOpen = false">
             <UiIcon :icon="Eye" :size="14" />
             <span>{{ modeLabel }}</span>
           </button>
@@ -928,7 +1044,7 @@ onUnmounted(() => {
         </div>
         <span class="spacer" />
         <div class="model-wrap">
-          <button type="button" class="model-pill" :disabled="busy || !modelOptions.length" @click.stop="modelOpen = !modelOpen; connOpen = false; modeOpen = false">
+          <button type="button" class="model-pill" :disabled="busy || !modelOptions.length" @click.stop="modelOpen = !modelOpen; connOpen = false; modeOpen = false; agentOpen = false">
             <span>{{ currentModelName }}</span>
           </button>
           <div v-if="modelOpen" class="menu model-menu" @pointerdown.stop>
@@ -1097,6 +1213,36 @@ onUnmounted(() => {
 .mode-menu {
   left: 0;
   bottom: calc(100% + 6px);
+}
+.plus-menu {
+  width: 280px;
+}
+.plan-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+}
+.plan-card ol {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+.plan-card li {
+  color: var(--text);
+  font-size: 12px;
+}
+.plan-card li.current {
+  font-weight: 600;
+}
+.plan-card small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 .conn-menu {
   min-width: 240px;

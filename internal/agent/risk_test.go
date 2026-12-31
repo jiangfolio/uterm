@@ -49,6 +49,18 @@ func TestCommandNeedsConfirm(t *testing.T) {
 	if !commandNeedsConfirm(modeQA, "ls", policy) {
 		t.Fatal("qa mode should not auto-run")
 	}
+	if modeAllowsCommand(modeQA) {
+		t.Fatal("qa mode should not allow commands")
+	}
+	if !modeAllowsCommand(modeMedium) {
+		t.Fatal("medium risk should allow commands")
+	}
+	if normalizeAgentMode("plan") != agentModePlan {
+		t.Fatal("plan mode should stay plan")
+	}
+	if normalizeAgentMode("low") != agentModeReact {
+		t.Fatal("unknown agent mode should fall back to react")
+	}
 }
 
 func TestConfiguredDangerCommands(t *testing.T) {
