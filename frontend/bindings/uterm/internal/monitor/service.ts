@@ -75,10 +75,24 @@ export function QueryAgent(hostID: string): $CancellablePromise<$models.AgentSta
 }
 
 /**
+ * ResetTelemetry 清空远端和本地样本，并重新开启当前主机的遥测。
+ */
+export function ResetTelemetry(hostID: string): $CancellablePromise<void> {
+    return $Call.ByID(1905110686, hostID);
+}
+
+/**
  * SaveConfig 保存主机监控配置，并同步到本机或远端 Agent。
  */
 export function SaveConfig(hostID: string, opt: collector$0.Options): $CancellablePromise<collector$0.Options> {
     return $Call.ByID(391361083, hostID, opt);
+}
+
+/**
+ * SetTelemetry toggles collection while keeping the Agent process alive.
+ */
+export function SetTelemetry(hostID: string, enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2173955715, hostID, enabled);
 }
 
 /**
@@ -103,7 +117,7 @@ export function StopAgent(hostID: string): $CancellablePromise<void> {
 }
 
 /**
- * StopCollect 用户点击停止监控：停同步并停止各主机 Agent。
+ * StopCollect 用户点击停止监控：停同步并暂停遥测，不停止 Agent 进程。
  */
 export function StopCollect(): $CancellablePromise<void> {
     return $Call.ByID(18410438);

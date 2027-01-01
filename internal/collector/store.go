@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -46,6 +48,19 @@ func OpenDB(path string) (*DB, error) {
 	}
 	_ = os.Chmod(path, 0o600)
 	return &DB{db: db}, nil
+}
+
+// FileInode 返回样本库文件的 inode。文件不存在时 ok 为 false。
+func FileInode(path string) (uint64, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat == nil {
+		return 0, true
+	}
+	return stat.Ino, true
 }
 
 // Close 关闭样本库。
@@ -134,6 +149,42 @@ func AgentDBPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "metrics.db"), nil
+}
+
+// LastErrorPath 返回 Agent 最近一次采集错误文件。
+func LastErrorPath() (string, error) {
+	dir, err := AgentDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "last_error"), nil
+}
+
+// WriteLastError 把采集失败写到用户目录，供独立的 status 进程读取。
+func WriteLastError(msg string) error {
+	path, err := LastErrorPath()
+	if err != nil {
+		return err
+	}
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		_ = os.Remove(path)
+		return nil
+	}
+	return os.WriteFile(path, []byte(msg), 0o600)
+}
+
+// ReadLastError 读取最近一次采集错误。没有文件时返回空串。
+func ReadLastError() string {
+	path, err := LastErrorPath()
+	if err != nil {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // PIDPath 返回 Agent pid 文件路径。

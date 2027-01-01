@@ -85,8 +85,8 @@ function readSplitRatio() {
   return Math.min(0.8, Math.max(0.2, raw));
 }
 
-const colMins: any = { name: 80, time: 88, size: 48, kind: 48 };
-const colDefaults: any = { name: 220, time: 136, size: 72, kind: 72 };
+const colMins: any = { name: 80, time: 88, size: 64, kind: 48 };
+const colDefaults: any = { name: 220, time: 136, size: 84, kind: 72 };
 
 /** 把列宽限制在可用范围内。 */
 function clampColWidth(key: string, value: any, fallback: number) {
@@ -227,6 +227,25 @@ const remoteShown = () =>
   remoteFiles.value.filter((item) => item.name.toLowerCase().includes(remoteFilter.value.toLowerCase()));
 
 /** 空列表提示：目录本身为空，或搜索没有命中。 */
+/** 把文件字节数收成 B / KB / MB / GB / TB。 */
+function formatFileSize(value: any) {
+  // 1. 非法或负数按 0 B 显示
+  // 2. 按 1024 进制升单位
+  // 3. 字节不保留小数，其余小于 10 时留一位
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    return "0 B";
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = n;
+  let idx = 0;
+  while (size >= 1024 && idx < units.length - 1) {
+    size /= 1024;
+    idx += 1;
+  }
+  return `${size.toFixed(idx === 0 || size >= 10 ? 0 : 1)} ${units[idx]}`;
+}
+
 function emptyListText(remote: boolean) {
   const filter = remote ? remoteFilter.value : localFilter.value;
   if (String(filter || "").trim()) {
@@ -1167,7 +1186,7 @@ onUnmounted(() => {
               >
                 <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
                 <td class="time">{{ item.mod_time || "--" }}</td>
-                <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
+                <td class="size">{{ item.is_dir ? "--" : formatFileSize(item.size) }}</td>
                 <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
               </tr>
             </tbody>
@@ -1287,7 +1306,7 @@ onUnmounted(() => {
                 >
                   <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
                   <td class="time">{{ item.mod_time || "--" }}</td>
-                  <td class="size">{{ item.is_dir ? "--" : item.size }}</td>
+                  <td class="size">{{ item.is_dir ? "--" : formatFileSize(item.size) }}</td>
                   <td class="kind">{{ item.is_dir ? t("sftp.folder") : t("sftp.file") }}</td>
                 </tr>
               </tbody>
@@ -1560,7 +1579,7 @@ table {
 }
 .col-name { width: 220px; }
 .col-time { width: 136px; }
-.col-size { width: 72px; }
+.col-size { width: 84px; }
 .col-kind { width: auto; min-width: 72px; }
 thead th {
   position: sticky;

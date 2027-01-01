@@ -7,7 +7,14 @@ import (
 	"testing"
 
 	"uterm/internal/collector"
+	"uterm/internal/version"
 )
+
+func TestAgentVersionMatchesClient(t *testing.T) {
+	if AgentVersion != version.Current || AgentVersion != collector.Version() {
+		t.Fatalf("agent %q collector %q client %q", AgentVersion, collector.Version(), version.Current)
+	}
+}
 
 func TestCSVHeaderAndWrite(t *testing.T) {
 	dir := t.TempDir()

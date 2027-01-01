@@ -19,14 +19,16 @@ import (
 
 // AgentStatus 某台主机上的采集 Agent 状态。
 type AgentStatus struct {
-	HostID      string `json:"host_id"`
-	Installed   bool   `json:"installed"`
-	Running     bool   `json:"running"`
-	Version     string `json:"version"`
-	NeedUpgrade bool   `json:"need_upgrade"`
-	Status      string `json:"status"`
-	LastError   string `json:"last_error"`
-	WantRunning bool   `json:"want_running"`
+	HostID           string `json:"host_id"`
+	Installed        bool   `json:"installed"`
+	Running          bool   `json:"running"`
+	Version          string `json:"version"`
+	NeedUpgrade      bool   `json:"need_upgrade"`
+	Status           string `json:"status"`
+	LastError        string `json:"last_error"`
+	LastSeq          int64  `json:"last_seq"`
+	WantRunning      bool   `json:"want_running"`
+	TelemetryEnabled bool   `json:"telemetry_enabled"`
 }
 
 func (s *Service) localAgentCmd(args ...string) (string, error) {
@@ -93,7 +95,10 @@ func (s *Service) QueryAgent(hostID string) (AgentStatus, error) {
 	// 3. 对照内置版本判断是否可升级
 	hostID = normalizeHost(hostID)
 	cursor, _ := s.store.GetMonitorCursor(hostID)
-	status := AgentStatus{HostID: hostID, WantRunning: cursor.WantRunning, LastError: cursor.LastError}
+	status := AgentStatus{HostID: hostID, WantRunning: cursor.WantRunning, TelemetryEnabled: true, LastError: cursor.LastError}
+	if cfg, cfgErr := s.GetConfig(hostID); cfgErr == nil {
+		status.TelemetryEnabled = cfg.TelemetryEnabled
+	}
 	if isLocal(hostID) {
 		return s.queryLocalAgent(status)
 	}
@@ -142,6 +147,10 @@ func (s *Service) QueryAgent(hostID string) (AgentStatus, error) {
 	status.Installed = true
 	status.Running = remoteStatus.Running
 	status.Version = remoteStatus.Version
+	status.LastSeq = remoteStatus.LastSeq
+	if remoteStatus.LastError != "" {
+		status.LastError = remoteStatus.LastError
+	}
 	status.NeedUpgrade = remoteStatus.Version != "" && remoteStatus.Version != AgentVersion
 	status.Status = agentStatusText(status)
 	return status, nil
@@ -168,6 +177,10 @@ func (s *Service) queryLocalAgent(status AgentStatus) (AgentStatus, error) {
 	status.Installed = true
 	status.Running = local.Running
 	status.Version = local.Version
+	status.LastSeq = local.LastSeq
+	if local.LastError != "" {
+		status.LastError = local.LastError
+	}
 	status.NeedUpgrade = local.Version != "" && local.Version != AgentVersion
 	status.Status = agentStatusText(status)
 	return status, nil
@@ -334,6 +347,25 @@ func (s *Service) StopAgent(hostID string) error {
 	}
 	_, err = s.remoteAgentCmd(client, home, 15*time.Second, "stop")
 	return err
+}
+
+// SetTelemetry toggles collection while keeping the Agent process alive.
+func (s *Service) SetTelemetry(hostID string, enabled bool) error {
+	hostID = normalizeHost(hostID)
+	cfg, err := s.GetConfig(hostID)
+	if err != nil {
+		cfg = collector.DefaultOptions()
+	}
+	cfg.TelemetryEnabled = enabled
+	cfg = cfg.Normalize()
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	if err = s.store.SetSetting(configKey(hostID), string(raw)); err != nil {
+		return err
+	}
+	return s.applyConfig(hostID, cfg)
 }
 
 // UpgradeAgent 先停进程，替换二进制，再按升级前状态决定是否拉起。

@@ -9,25 +9,27 @@ import (
 
 // Options 控制采集范围、进程/容器筛选和 Agent 运行参数。
 type Options struct {
-	IntervalSec    int      `json:"interval_sec"`
-	RetainHours    int      `json:"retain_hours"`
-	CollectDocker  bool     `json:"collect_docker"`
-	CollectProcess bool     `json:"collect_process"`
-	ProcessTop     int      `json:"process_top"`
-	ProcessNames   []string `json:"process_names"`
-	ContainerNames []string `json:"container_names"`
+	TelemetryEnabled bool     `json:"telemetry_enabled"`
+	IntervalSec      int      `json:"interval_sec"`
+	RetainHours      int      `json:"retain_hours"`
+	CollectDocker    bool     `json:"collect_docker"`
+	CollectProcess   bool     `json:"collect_process"`
+	ProcessTop       int      `json:"process_top"`
+	ProcessNames     []string `json:"process_names"`
+	ContainerNames   []string `json:"container_names"`
 }
 
 // DefaultOptions 返回默认采集参数：采集 Docker 和前列进程。
 func DefaultOptions() Options {
 	return Options{
-		IntervalSec:    5,
-		RetainHours:    24,
-		CollectDocker:  true,
-		CollectProcess: true,
-		ProcessTop:     8,
-		ProcessNames:   []string{},
-		ContainerNames: []string{},
+		TelemetryEnabled: true,
+		IntervalSec:      5,
+		RetainHours:      24,
+		CollectDocker:    true,
+		CollectProcess:   true,
+		ProcessTop:       8,
+		ProcessNames:     []string{},
+		ContainerNames:   []string{},
 	}
 }
 
@@ -88,6 +90,9 @@ func ParseOptions(raw []byte) Options {
 	}
 	if _, ok := present["interval_sec"]; ok {
 		opt.IntervalSec = overlay.IntervalSec
+	}
+	if _, ok := present["telemetry_enabled"]; ok {
+		opt.TelemetryEnabled = overlay.TelemetryEnabled
 	}
 	if _, ok := present["retain_hours"]; ok {
 		opt.RetainHours = overlay.RetainHours

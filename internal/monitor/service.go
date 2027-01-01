@@ -113,6 +113,7 @@ func (s *Service) StartMonitor(hostIDs []string, interval int) error {
 					hostInterval = cfg.IntervalSec
 				}
 			}
+			_ = s.SetTelemetry(id, true)
 			_ = s.StartAgent(id, hostInterval)
 		}
 	}
@@ -144,10 +145,81 @@ func (s *Service) StopMonitor(stopAgent bool) {
 	}
 }
 
-// StopCollect 用户点击停止监控：停同步并停止各主机 Agent。
+// StopCollect 用户点击停止监控：停同步并暂停遥测，不停止 Agent 进程。
 func (s *Service) StopCollect() error {
-	s.StopMonitor(true)
+	s.StopMonitor(false)
+	list, _ := s.store.ListWantRunning()
+	for _, item := range list {
+		_ = s.SetTelemetry(item.HostID, false)
+	}
 	return nil
+}
+
+// ResetTelemetry 清空远端和本地样本，并重新开启当前主机的遥测。
+func (s *Service) ResetTelemetry(hostID string) error {
+	// 1. 删除 Agent 样本库并清空本地样本
+	// 2. 游标归零后重新打开遥测
+	// 3. 若原本在采集，重启 Agent 让它打开新库
+	hostID = normalizeHost(hostID)
+	if isLocal(hostID) {
+		if _, err := s.localAgentCmd("purge"); err != nil {
+			return err
+		}
+	} else {
+		client, err := s.pool.Client(hostID)
+		if err != nil {
+			return err
+		}
+		home, err := s.remoteHome(client)
+		if err != nil {
+			return err
+		}
+		if _, err = s.remoteAgentCmd(client, home, 15*time.Second, "purge"); err != nil {
+			return err
+		}
+	}
+	if err := s.store.ClearMonitorSamples(hostID); err != nil {
+		return err
+	}
+	cursor, _ := s.store.GetMonitorCursor(hostID)
+	cursor.HostID, cursor.LastSeq, cursor.LastError = hostID, 0, ""
+	if err := s.store.SaveMonitorCursor(cursor); err != nil {
+		return err
+	}
+	if err := s.SetTelemetry(hostID, true); err != nil {
+		return err
+	}
+	if cursor.WantRunning {
+		// purge 只删样本库文件，正在跑的 Agent 仍握着旧文件，必须重启后才会写入新库
+		return s.restartAgent(hostID, s.intervalSec())
+	}
+	return nil
+}
+
+// restartAgent 停掉当前采集进程再拉起，不改变用户的持续采集标记。
+func (s *Service) restartAgent(hostID string, interval int) error {
+	// 1. 先停旧进程，让它放开已删除的样本库
+	// 2. 再按原间隔启动，重新打开当前 metrics.db
+	hostID = normalizeHost(hostID)
+	if interval < 2 {
+		interval = s.intervalSec()
+	}
+	if isLocal(hostID) {
+		_, _ = s.localAgentCmd("stop")
+		_, err := s.localAgentCmd("start", "--interval", fmt.Sprintf("%d", interval))
+		return err
+	}
+	client, err := s.pool.Client(hostID)
+	if err != nil {
+		return err
+	}
+	home, err := s.remoteHome(client)
+	if err != nil {
+		return err
+	}
+	_, _ = s.remoteAgentCmd(client, home, 15*time.Second, "stop")
+	_, err = s.startRemoteAgent(client, hostID, interval)
+	return err
 }
 
 // PauseSync 离开监控页时只停本机同步循环，远端 Agent 继续采集。

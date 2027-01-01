@@ -25,7 +25,7 @@ type HostView struct {
 // SyncHost 把一台主机的新样本拉回本地。失败只影响该主机。
 func (s *Service) SyncHost(hostID string) error {
 	// 1. 查询 Agent 状态，该跑却停了则自动拉起
-	// 2. 已安装则按序号回补；未安装则即时采样
+	// 2. 远端序号回绕时清空本地游标，再按序号回补
 	// 3. 写入本地样本并清理过期数据
 	hostID = normalizeHost(hostID)
 	status, err := s.QueryAgent(hostID)
@@ -33,17 +33,28 @@ func (s *Service) SyncHost(hostID string) error {
 		s.setWantRunningKeep(hostID, err.Error())
 		return err
 	}
+	if !status.TelemetryEnabled {
+		return nil
+	}
 	cursor, _ := s.store.GetMonitorCursor(hostID)
 	if cursor.WantRunning && status.Installed && !status.Running {
 		_ = s.StartAgent(hostID, s.intervalSec())
 		status, _ = s.QueryAgent(hostID)
+	}
+	if status.Installed && shouldRewindCursor(cursor.LastSeq, status.LastSeq, status.Version) {
+		// Agent 样本库被清空或重建后序号会回绕，必须从 0 重新拉取
+		_ = s.store.ClearMonitorSamples(hostID)
+		cursor.LastSeq = 0
+		cursor.LastError = ""
+		_ = s.store.SaveMonitorCursor(cursor)
 	}
 	if status.Installed {
 		if err := s.pullInstalled(hostID, cursor.LastSeq); err != nil {
 			s.setWantRunningKeep(hostID, err.Error())
 			return err
 		}
-	} else if err := s.sampleFallback(hostID); err != nil {
+	} else {
+		err := fmt.Errorf("Agent 未安装，无法采集遥测")
 		s.setWantRunningKeep(hostID, err.Error())
 		return err
 	}
@@ -52,7 +63,7 @@ func (s *Service) SyncHost(hostID string) error {
 	cursor.HostID = hostID
 	cursor.Status = status.Status
 	cursor.AgentVersion = status.Version
-	cursor.LastError = ""
+	cursor.LastError = status.LastError
 	return s.store.SaveMonitorCursor(cursor)
 }
 
@@ -286,6 +297,15 @@ func nameAllowedSample(name string, allow []string) bool {
 		}
 	}
 	return false
+}
+
+func shouldRewindCursor(cursorSeq, remoteSeq int64, version string) bool {
+	// 1. 没有解析到 Agent 版本，或远端还没有新序号时，不回绕
+	// 2. 远端序号小于本地游标，说明样本库已重建
+	if strings.TrimSpace(version) == "" {
+		return false
+	}
+	return cursorSeq > 0 && remoteSeq > 0 && remoteSeq < cursorSeq
 }
 
 func (s *Service) setWantRunningKeep(hostID, lastErr string) {

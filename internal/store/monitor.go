@@ -69,6 +69,11 @@ func (s *Store) InsertMonitorSamples(rows []MonitorSample) error {
 	return nil
 }
 
+// ClearMonitorSamples 删除指定主机的本地遥测样本。
+func (s *Store) ClearMonitorSamples(hostID string) error {
+	return s.db.Where("host_id = ?", hostID).Delete(&MonitorSample{}).Error
+}
+
 // ListMonitorSamples 按主机、类型和时间读取样本。
 func (s *Store) ListMonitorSamples(hostID, kind, since string, limit int) ([]MonitorSample, error) {
 	if hostID == "" {

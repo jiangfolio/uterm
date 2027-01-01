@@ -49,6 +49,11 @@ func (s *Service) SaveConfig(hostID string, opt collector.Options) (collector.Op
 	// 2. 本机直接落盘 Agent 配置
 	// 3. 远端经已认证 SSH 写入用户目录，运行中的 Agent 下一轮生效
 	hostID = normalizeHost(hostID)
+	// Config forms created before the telemetry field existed decode it as false.
+	// Preserve an existing enabled state for ordinary config edits.
+	if current, err := s.GetConfig(hostID); err == nil && current.TelemetryEnabled && !opt.TelemetryEnabled {
+		opt.TelemetryEnabled = true
+	}
 	opt = opt.Normalize()
 	raw, err := json.Marshal(opt)
 	if err != nil {

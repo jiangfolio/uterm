@@ -61,6 +61,7 @@ export interface NetMetrics {
  * Options 控制采集范围、进程/容器筛选和 Agent 运行参数。
  */
 export interface Options {
+    "telemetry_enabled": boolean;
     "interval_sec": number;
     "retain_hours": number;
     "collect_docker": boolean;

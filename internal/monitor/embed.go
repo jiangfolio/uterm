@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"uterm/internal/paths"
+	"uterm/internal/version"
 )
 
 //go:embed agents/uterm-agent-linux-amd64 agents/uterm-agent-linux-arm64
@@ -16,8 +17,8 @@ var agentFS embed.FS
 
 const localHostID = "local"
 
-// AgentVersion 与 collector.Version 保持一致，用于判断是否需要升级。
-const AgentVersion = "0.1.7"
+// AgentVersion 与客户端版本、collector.Version 保持一致，用于判断是否需要升级。
+const AgentVersion = version.Current
 
 // localAgentPath 把嵌入的本机架构 Agent 释放到数据目录。
 func localAgentPath() (string, error) {

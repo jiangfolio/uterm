@@ -9,13 +9,13 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"uterm/internal/version"
 )
 
-const agentVersion = "0.1.7"
-
-// Version 返回采集 Agent 版本。
+// Version 返回采集 Agent 版本，与客户端版本保持一致。
 func Version() string {
-	return agentVersion
+	return version.Current
 }
 
 // StartDaemon 以后台进程启动采集循环。已在运行则直接返回。
@@ -78,7 +78,12 @@ func RunLoop(intervalSec int) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	dbIno, _ := FileInode(dbPath)
+	defer func() {
+		if db != nil {
+			_ = db.Close()
+		}
+	}()
 	col := New()
 	defer col.Close()
 	opt := LoadOptions()
@@ -87,17 +92,46 @@ func RunLoop(intervalSec int) error {
 	}
 	ticker := time.NewTicker(time.Duration(intervalSec) * time.Second)
 	defer ticker.Stop()
+	reopenDB := func() error {
+		// 样本库被 purge 删掉或替换后，旧连接还指向已删除文件，必须重新打开
+		if db != nil {
+			_ = db.Close()
+			db = nil
+		}
+		opened, openErr := OpenDB(dbPath)
+		if openErr != nil {
+			return openErr
+		}
+		db = opened
+		dbIno, _ = FileInode(dbPath)
+		return nil
+	}
 	take := func() {
 		opt = LoadOptions()
 		if opt.IntervalSec >= 2 && opt.IntervalSec != intervalSec {
 			intervalSec = opt.IntervalSec
 			ticker.Reset(time.Duration(intervalSec) * time.Second)
 		}
-		snap, snapErr := col.SnapshotWith(opt)
-		if snapErr != nil {
+		if !opt.TelemetryEnabled {
 			return
 		}
-		_, _ = db.Insert(snap)
+		ino, exists := FileInode(dbPath)
+		if db == nil || !exists || ino != dbIno {
+			if reopenErr := reopenDB(); reopenErr != nil {
+				_ = WriteLastError(reopenErr.Error())
+				return
+			}
+		}
+		snap, snapErr := col.SnapshotWith(opt)
+		if snapErr != nil {
+			_ = WriteLastError(snapErr.Error())
+			return
+		}
+		if _, insertErr := db.Insert(snap); insertErr != nil {
+			_ = WriteLastError(insertErr.Error())
+			return
+		}
+		_ = WriteLastError("")
 		_ = db.PruneHours(opt.RetainHours)
 	}
 	take()
@@ -187,6 +221,7 @@ func CurrentStatus() Status {
 	}
 	defer db.Close()
 	status.LastSeq = db.LastSeq()
+	status.LastError = ReadLastError()
 	return status
 }
 

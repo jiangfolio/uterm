@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ArrowLeft, Settings, X } from "@lucide/vue";
+import { ArrowLeft, Download, Pause, Play, Settings, Trash2, Wrench, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
@@ -13,17 +13,26 @@ const props = defineProps({
   hostName: { type: String, default: "" },
   installing: { type: Boolean, default: false },
   installStatus: { type: String, default: "" },
+  busy: { type: Boolean, default: false },
+  busyText: { type: String, default: "" },
 });
-const emit = defineEmits(["close", "back", "install", "upgrade", "uninstall", "config", "export"]);
+const emit = defineEmits(["close", "back", "install", "manual-install", "toggle-telemetry", "reset-telemetry", "upgrade", "uninstall", "config", "export"]);
 const { t } = useI18n();
 
 const agent = computed(() => props.view?.agent || {});
 const snapshot = computed(() => props.view?.snapshot || {});
 const history = computed(() => historyOf(props.view));
 const statusText = computed(() => {
+  if (props.busy && props.busyText) {
+    return props.busyText;
+  }
   const status = String(agent.value?.status || "missing");
+  if (agent.value?.telemetry_enabled === false && agent.value?.running) {
+    return `${t("monitor.status.running")} / ${t("monitor.telemetryPaused")}`;
+  }
   return t(`monitor.status.${status}`, status);
 });
+const telemetryPaused = computed(() => agent.value?.telemetry_enabled === false);
 const disks = computed(() => (Array.isArray(snapshot.value?.disks) ? snapshot.value.disks : []));
 const containers = computed(() => (Array.isArray(props.view?.containers) ? props.view.containers : []));
 const processes = computed(() => (Array.isArray(props.view?.processes) ? props.view.processes : []));
@@ -99,12 +108,15 @@ function processLabel(name: any) {
         <span class="status" :class="agent.status">{{ statusText }}</span>
       </div>
       <div class="actions">
-        <span v-if="installText" class="install-text" :class="installStatus || (installing ? 'installing' : '')">{{ installText }}</span>
-        <UiButton v-if="showAgentOps && agent.status === 'missing' && panel.host_id !== 'local' && !installing" :title="t('monitor.install')" @click="emit('install')">{{ t("monitor.install") }}</UiButton>
-        <UiButton v-if="agent.need_upgrade && !installing" :title="t('monitor.upgrade')" @click="emit('upgrade')">{{ t("monitor.upgrade") }}</UiButton>
-        <UiButton v-if="agent.installed && !installing" :title="t('monitor.uninstall')" @click="emit('uninstall')">{{ t("monitor.uninstall") }}</UiButton>
-        <UiButton :title="t('monitor.exportHost')" @click="emit('export')">{{ t("monitor.exportHost") }}</UiButton>
-        <button class="icon-btn" type="button" :title="t('monitor.config')" @click="emit('config')">
+        <span v-if="!busy && installText" class="install-text" :class="installStatus || (installing ? 'installing' : '')">{{ installText }}</span>
+        <button v-if="agent.status === 'missing' && panel.host_id !== 'local' && !installing" class="icon-btn" type="button" :disabled="busy" :title="t('monitor.install')" :aria-label="t('monitor.install')" @click="emit('install')"><UiIcon :icon="Download" :size="15" /></button>
+        <button v-if="installStatus === 'error'" class="icon-btn" type="button" :disabled="busy" :title="t('monitor.manualInstall')" :aria-label="t('monitor.manualInstall')" @click="emit('manual-install')"><UiIcon :icon="Wrench" :size="15" /></button>
+        <button v-if="agent.installed && !installing" class="icon-btn" type="button" :disabled="busy" :title="agent.telemetry_enabled === false ? t('monitor.start') : t('monitor.stop')" :aria-label="agent.telemetry_enabled === false ? t('monitor.start') : t('monitor.stop')" @click="emit('toggle-telemetry')"><UiIcon :icon="agent.telemetry_enabled === false ? Play : Pause" :size="15" /></button>
+        <button v-if="agent.installed && !installing" class="icon-btn" type="button" :disabled="busy" :title="t('monitor.resetTelemetry')" :aria-label="t('monitor.resetTelemetry')" @click="emit('reset-telemetry')">↻</button>
+        <button v-if="agent.need_upgrade && !installing" class="icon-btn" type="button" :disabled="busy" :title="t('monitor.upgrade')" :aria-label="t('monitor.upgrade')" @click="emit('upgrade')"><UiIcon :icon="Wrench" :size="15" /></button>
+        <button v-if="agent.installed && !installing" class="icon-btn" type="button" :disabled="busy" :title="t('monitor.uninstall')" :aria-label="t('monitor.uninstall')" @click="emit('uninstall')"><UiIcon :icon="Trash2" :size="15" /></button>
+        <button class="icon-btn" type="button" :disabled="busy" :title="t('monitor.exportHost')" :aria-label="t('monitor.exportHost')" @click="emit('export')"><UiIcon :icon="Download" :size="15" /></button>
+        <button class="icon-btn" type="button" :disabled="busy" :title="t('monitor.config')" :aria-label="t('monitor.config')" @click="emit('config')">
           <UiIcon :icon="Settings" :size="15" />
         </button>
         <button class="icon-btn" type="button" :title="t('tab.close')" @click="emit('close')">
@@ -113,6 +125,15 @@ function processLabel(name: any) {
       </div>
     </header>
     <p v-if="view?.error" class="error">{{ view.error }}</p>
+    <div v-if="busy" class="busy-mask">
+      <!-- 转圈和文案收成一组，放在详情区正中 -->
+      <div class="busy-inner">
+        <span class="spinner" />
+        <span>{{ busyText || t("monitor.refreshing") }}</span>
+      </div>
+    </div>
+    <div v-else-if="telemetryPaused" class="telemetry-paused">{{ t("monitor.telemetryPaused") }}</div>
+    <template v-else>
     <div class="tiles">
       <section v-for="item in tiles" :key="item.key" class="tile">
         <div class="tile-head">
@@ -194,6 +215,7 @@ function processLabel(name: any) {
         </section>
       </div>
     </div>
+    </template>
   </article>
 </template>
 
@@ -321,6 +343,7 @@ header {
 }
 .tables {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -339,6 +362,7 @@ header {
 }
 .pair {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -358,6 +382,7 @@ header {
   flex-shrink: 0;
 }
 .table-wrap {
+  min-width: 0;
   min-height: 0;
   overflow: auto;
 }
@@ -369,6 +394,7 @@ header {
 }
 table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -378,6 +404,8 @@ td {
   text-align: left;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 th {
   color: var(--text-muted);
@@ -394,6 +422,38 @@ tbody tr:hover {
   margin: 0;
   padding: 8px 10px;
   font-size: 12px;
+}
+.busy-mask,
+.telemetry-paused {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 14px;
+  border-top: 1px solid var(--border);
+}
+.busy-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .error {
   color: var(--danger);

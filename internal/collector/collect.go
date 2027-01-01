@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -20,16 +21,23 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 )
 
+// containerCPUPrev 记下上一次容器 CPU 采样，供下一轮算占用率。
+type containerCPUPrev struct {
+	stats container.CPUStats
+	read  time.Time
+}
+
 // Collector 在本机采集主机、进程和 Docker 指标。
 type Collector struct {
-	prevCPU   map[string]container.CPUStats
+	mu        sync.Mutex
+	prevCPU   map[string]containerCPUPrev
 	docker    *client.Client
 	dockerErr error
 }
 
 // New 创建采集器。Docker 不可用时仍采集主机指标。
 func New() *Collector {
-	item := &Collector{prevCPU: map[string]container.CPUStats{}}
+	item := &Collector{prevCPU: map[string]containerCPUPrev{}}
 	cli, err := client.New(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		item.dockerErr = err
@@ -95,6 +103,7 @@ func fillHost(out *Snapshot) error {
 	}
 	parts, _ := disk.Partitions(false)
 	ioMap, _ := disk.IOCounters()
+	seenDev := map[string]struct{}{}
 	for _, part := range parts {
 		if skipMount(part.Mountpoint, part.Fstype) {
 			continue
@@ -118,8 +127,12 @@ func fillHost(out *Snapshot) error {
 			item.ReadBytes = ioStat.ReadBytes
 			item.WriteBytes = ioStat.WriteBytes
 		}
-		out.Host.DiskRead += item.ReadBytes
-		out.Host.DiskWrite += item.WriteBytes
+		// 同一块盘可能挂多个目录，主机 IO 只按设备累加一次，避免速率被放大
+		if _, ok := seenDev[part.Device]; !ok {
+			seenDev[part.Device] = struct{}{}
+			out.Host.DiskRead += item.ReadBytes
+			out.Host.DiskWrite += item.WriteBytes
+		}
 		out.Disks = append(out.Disks, item)
 	}
 	nics, _ := net.IOCounters(true)
@@ -242,7 +255,7 @@ func processNetBytes(pid int32, diskRead, diskWrite uint64) (uint64, uint64) {
 func (c *Collector) fillDocker(out *Snapshot, opt Options) {
 	// 1. Docker 不可用时只记错误，不影响主机指标
 	// 2. 列出运行中容器并按名单过滤
-	// 3. 读取 CPU、内存、负载、网络和磁盘 IO
+	// 3. 并发读取 CPU、内存、负载、网络和磁盘 IO，避免拖过采集间隔
 	if c.docker == nil {
 		out.DockerError = "Docker 不可用"
 		if c.dockerErr != nil {
@@ -258,39 +271,85 @@ func (c *Collector) fillDocker(out *Snapshot, opt Options) {
 		return
 	}
 	out.DockerOK = true
+	type job struct {
+		id   string
+		name string
+	}
+	jobs := make([]job, 0, len(listed.Items))
+	alive := map[string]struct{}{}
 	for _, item := range listed.Items {
 		name := containerName(item.Names)
 		if !nameAllowed(name, opt.ContainerNames) {
 			continue
 		}
-		// 未勾选的容器到这里已经跳过，不再拉 stats
-		metric := ContainerMetrics{ID: item.ID, Name: name}
-		stats, statsErr := readContainerStats(ctx, c.docker, item.ID)
-		if statsErr == nil {
-			metric.CPUPercent = cpuPercent(c.prevCPU[item.ID], stats.CPUStats)
-			c.prevCPU[item.ID] = stats.CPUStats
-			metric.Load = metric.CPUPercent / 100
-			metric.MemUsed = stats.MemoryStats.Usage
-			metric.MemLimit = stats.MemoryStats.Limit
-			for _, nic := range stats.Networks {
-				metric.NetRx += nic.RxBytes
-				metric.NetTx += nic.TxBytes
-			}
-			for _, bio := range stats.BlkioStats.IoServiceBytesRecursive {
-				switch strings.ToLower(bio.Op) {
-				case "read":
-					metric.BlockRead += bio.Value
-				case "write":
-					metric.BlockWrite += bio.Value
-				}
-			}
-		}
-		out.Containers = append(out.Containers, metric)
+		jobs = append(jobs, job{id: item.ID, name: name})
+		alive[item.ID] = struct{}{}
 	}
+	metrics := make([]ContainerMetrics, len(jobs))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i, item := range jobs {
+		wg.Add(1)
+		go func(i int, item job) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			metrics[i] = c.collectContainer(ctx, item.id, item.name)
+		}(i, item)
+	}
+	wg.Wait()
+	out.Containers = append(out.Containers, metrics...)
+	c.mu.Lock()
+	for id := range c.prevCPU {
+		if _, ok := alive[id]; !ok {
+			delete(c.prevCPU, id)
+		}
+	}
+	c.mu.Unlock()
 }
 
-func readContainerStats(ctx context.Context, cli *client.Client, id string) (container.StatsResponse, error) {
-	result, err := cli.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false, IncludePreviousSample: false})
+func (c *Collector) collectContainer(ctx context.Context, id, name string) ContainerMetrics {
+	// 1. 首次见到的容器让 Docker 带上一次采样，避免首屏 CPU 一直为 0
+	// 2. 后续用本轮 one-shot 和上一轮缓存做差
+	// 3. 内存、网络、磁盘 IO 直接取累计值
+	metric := ContainerMetrics{ID: id, Name: name}
+	c.mu.Lock()
+	_, seen := c.prevCPU[id]
+	c.mu.Unlock()
+	statsCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	stats, statsErr := readContainerStats(statsCtx, c.docker, id, !seen)
+	if statsErr != nil {
+		return metric
+	}
+	c.mu.Lock()
+	prev := c.prevCPU[id]
+	if prev.read.IsZero() && stats.PreCPUStats.CPUUsage.TotalUsage > 0 {
+		prev = containerCPUPrev{stats: stats.PreCPUStats, read: stats.PreRead}
+	}
+	metric.CPUPercent = cpuPercent(prev, stats)
+	c.prevCPU[id] = containerCPUPrev{stats: stats.CPUStats, read: stats.Read}
+	c.mu.Unlock()
+	metric.Load = metric.CPUPercent / 100
+	metric.MemUsed = stats.MemoryStats.Usage
+	metric.MemLimit = stats.MemoryStats.Limit
+	for _, nic := range stats.Networks {
+		metric.NetRx += nic.RxBytes
+		metric.NetTx += nic.TxBytes
+	}
+	for _, bio := range stats.BlkioStats.IoServiceBytesRecursive {
+		switch strings.ToLower(bio.Op) {
+		case "read":
+			metric.BlockRead += bio.Value
+		case "write":
+			metric.BlockWrite += bio.Value
+		}
+	}
+	return metric
+}
+
+func readContainerStats(ctx context.Context, cli *client.Client, id string, includePrevious bool) (container.StatsResponse, error) {
+	result, err := cli.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false, IncludePreviousSample: includePrevious})
 	if err != nil {
 		return container.StatsResponse{}, err
 	}
@@ -302,20 +361,33 @@ func readContainerStats(ctx context.Context, cli *client.Client, id string) (con
 	return stats, nil
 }
 
-func cpuPercent(prev, cur container.CPUStats) float64 {
-	cpuDelta := float64(cur.CPUUsage.TotalUsage) - float64(prev.CPUUsage.TotalUsage)
-	sysDelta := float64(cur.SystemUsage) - float64(prev.SystemUsage)
-	if cpuDelta <= 0 || sysDelta <= 0 {
+func cpuPercent(prev containerCPUPrev, cur container.StatsResponse) float64 {
+	// 1. 用累计 CPU 时间差
+	// 2. 有 system_cpu_usage 时按 Docker 公式换算
+	// 3. cgroup v2 没有系统占用时，改用采样间隔
+	cpuDelta := float64(cur.CPUStats.CPUUsage.TotalUsage) - float64(prev.stats.CPUUsage.TotalUsage)
+	if cpuDelta <= 0 {
 		return 0
 	}
-	cpus := float64(cur.OnlineCPUs)
+	sysDelta := float64(cur.CPUStats.SystemUsage) - float64(prev.stats.SystemUsage)
+	cpus := float64(cur.CPUStats.OnlineCPUs)
 	if cpus <= 0 {
-		cpus = float64(len(cur.CPUUsage.PercpuUsage))
+		cpus = float64(len(cur.CPUStats.CPUUsage.PercpuUsage))
 	}
 	if cpus <= 0 {
 		cpus = 1
 	}
-	return (cpuDelta / sysDelta) * cpus * 100
+	if sysDelta > 0 {
+		return (cpuDelta / sysDelta) * cpus * 100
+	}
+	if prev.read.IsZero() || cur.Read.IsZero() {
+		return 0
+	}
+	dt := cur.Read.Sub(prev.read)
+	if dt <= 0 {
+		return 0
+	}
+	return (cpuDelta / float64(dt.Nanoseconds())) * 100
 }
 
 func containerName(names []string) string {

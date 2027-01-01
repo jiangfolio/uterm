@@ -21,6 +21,7 @@ const processQuery = ref("");
 const containerQuery = ref("");
 const targets = ref<any>({ processes: [], containers: [] });
 const form = reactive({
+  telemetry_enabled: true,
   interval_sec: 5,
   retain_hours: 24,
   collect_docker: true,
@@ -83,6 +84,7 @@ async function load() {
   error.value = "";
   try {
     const cfg = ((await monitorApi.GetConfig(props.hostId)) || {}) as any;
+    form.telemetry_enabled = cfg.telemetry_enabled !== false;
     form.interval_sec = Number(cfg.interval_sec) || 5;
     form.retain_hours = Number(cfg.retain_hours) || 24;
     form.collect_docker = cfg.collect_docker !== false;
@@ -105,6 +107,7 @@ async function save() {
   error.value = "";
   try {
     await monitorApi.SaveConfig(props.hostId, {
+      telemetry_enabled: Boolean(form.telemetry_enabled),
       interval_sec: Number(form.interval_sec) || 5,
       retain_hours: Number(form.retain_hours) || 24,
       collect_docker: Boolean(form.collect_docker),
@@ -186,7 +189,7 @@ onMounted(() => {
       </div>
       <footer>
         <UiButton @click="emit('close')">{{ t("dialog.cancel") }}</UiButton>
-        <UiButton variant="primary" :disabled="saving" @click="save">{{ t("dialog.ok") }}</UiButton>
+        <UiButton variant="primary" :disabled="saving || loading" @click="save">{{ saving ? t("sftp.saving") : t("dialog.ok") }}</UiButton>
       </footer>
     </section>
   </div>

@@ -19,7 +19,9 @@ export interface AgentStatus {
     "need_upgrade": boolean;
     "status": string;
     "last_error": string;
+    "last_seq": number;
     "want_running": boolean;
+    "telemetry_enabled": boolean;
 }
 
 /**
