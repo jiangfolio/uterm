@@ -10,7 +10,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { useWindowStore } from "@/stores/window";
 
-const fallbackVersion = "0.1.3";
+const fallbackVersion = "0.1.4";
 const settings = useSettingsStore();
 const win = useWindowStore();
 const update = useUpdateStore();

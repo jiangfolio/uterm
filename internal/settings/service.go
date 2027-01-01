@@ -116,6 +116,7 @@ var prefLimits = map[string]int{
 	"uterm.sftp.show_hidden":        8,
 	"uterm.sftp.show_hidden_local":  8,
 	"uterm.sftp.show_hidden_remote": 8,
+	"uterm.sftp.cols":               128,
 	"uterm.term.sftp.height":        16,
 	"uterm.rail.agent.width":        16,
 }

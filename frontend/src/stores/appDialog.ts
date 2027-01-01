@@ -4,7 +4,7 @@ import { defineStore } from "pinia";
 export const useAppDialogStore = defineStore("appDialog", {
   state: () => ({
     open: false,
-    kind: "prompt" as "prompt" | "confirm" | "conflict" | "update",
+    kind: "prompt" as "prompt" | "password" | "confirm" | "conflict" | "update",
     title: "",
     message: "",
     value: "",
@@ -26,6 +26,26 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.title = title;
       this.message = "";
       this.value = String(value || "");
+      this.danger = false;
+      this.applyAll = false;
+      this.okText = "";
+      this.cancelText = "";
+      this.skipText = "";
+      this.open = true;
+      return new Promise<string | null>((resolve) => {
+        this.resolve = resolve;
+      });
+    },
+    /** 打开密码框并等待结果；取消时返回 null，关闭后立刻清掉输入。 */
+    password(title: string, message = "") {
+      // 1. 若已有未完成弹窗，先按取消结束
+      // 2. 写入标题和说明后打开密文输入框
+      // 3. 返回 Promise，确认返回密码，取消返回 null
+      this.finish(null);
+      this.kind = "password";
+      this.title = title;
+      this.message = String(message || "");
+      this.value = "";
       this.danger = false;
       this.applyAll = false;
       this.okText = "";
@@ -98,7 +118,7 @@ export const useAppDialogStore = defineStore("appDialog", {
     },
     /** 确认当前弹窗。 */
     accept() {
-      if (this.kind === "prompt") {
+      if (this.kind === "prompt" || this.kind === "password") {
         this.finish(String(this.value || ""));
         return;
       }
@@ -122,7 +142,7 @@ export const useAppDialogStore = defineStore("appDialog", {
     },
     /** 取消当前弹窗。更新框关闭视为本次不处理。 */
     cancel() {
-      if (this.kind === "prompt") {
+      if (this.kind === "prompt" || this.kind === "password") {
         this.finish(null);
         return;
       }
@@ -140,6 +160,7 @@ export const useAppDialogStore = defineStore("appDialog", {
     finish(result: any) {
       const resolve = this.resolve;
       this.open = false;
+      this.value = "";
       this.resolve = null;
       resolve?.(result);
     },

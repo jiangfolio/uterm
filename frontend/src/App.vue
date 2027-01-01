@@ -20,6 +20,8 @@ const DialogView = defineAsyncComponent(() => import("@/modules/dialog/DialogVie
 const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"));
 const TransferCenter = defineAsyncComponent(() => import("@/modules/sftp/TransferCenter.vue"));
 const HostPicker = defineAsyncComponent(() => import("@/modules/hosts/HostPicker.vue"));
+const HostEditorDialog = defineAsyncComponent(() => import("@/modules/hosts/HostEditorDialog.vue"));
+const SnippetEditorDialog = defineAsyncComponent(() => import("@/modules/snippets/SnippetEditorDialog.vue"));
 const AppDialog = defineAsyncComponent(() => import("@/modules/dialog/AppDialog.vue"));
 
 const win = useWindowStore();
@@ -49,8 +51,10 @@ function prefetchPanels() {
   void import("@/modules/about/AboutView.vue");
   void import("@/modules/sftp/SftpView.vue");
   void import("@/modules/hosts/HostEditor.vue");
+  void import("@/modules/hosts/HostEditorDialog.vue");
   void import("@/modules/sftp/FileEditor.vue");
   void import("@/modules/snippets/SnippetEditor.vue");
+  void import("@/modules/snippets/SnippetEditorDialog.vue");
 }
 
 onMounted(async () => {
@@ -120,13 +124,18 @@ onUnmounted(() => {
   <template v-else>
     <AppShell />
     <HostPicker />
+    <HostEditorDialog />
+    <SnippetEditorDialog />
   </template>
   <AppDialog />
 </template>
 
 <style scoped lang="scss">
 .sftp-panel {
+  width: 100%;
   height: 100%;
+  min-width: 0;
+  overflow: hidden;
   position: relative;
 }
 .toast {

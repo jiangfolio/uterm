@@ -17,6 +17,7 @@ import { useWindowStore } from "@/stores/window";
 import "highlight.js/styles/github.css";
 
 const { t } = useI18n();
+const emit = defineEmits(["close"]);
 const win = useWindowStore();
 const hosts = useHostsStore();
 const agent = useAgentStore();
@@ -864,9 +865,14 @@ onUnmounted(() => {
         <span>{{ chatTitle }}</span>
         <UiIcon :icon="ChevronDown" :size="14" />
       </button>
-      <button type="button" class="icon-btn" :disabled="busy" :title="t('agent.newChat')" @click="startNewChat">
-        <UiIcon :icon="Plus" :size="14" />
-      </button>
+      <div class="toolbar-actions">
+        <button type="button" class="icon-btn" :disabled="busy" :title="t('agent.newChat')" @click="startNewChat">
+          <UiIcon :icon="Plus" :size="14" />
+        </button>
+        <button type="button" class="icon-btn" :title="t('tab.close')" @click="emit('close')">
+          <UiIcon :icon="X" :size="14" />
+        </button>
+      </div>
     </div>
     <p v-if="!configured" class="hint">
       {{ t("agent.needConfig") }}
@@ -1146,9 +1152,15 @@ onUnmounted(() => {
   position: relative;
   font-size: 12px;
 }
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
 .chat-title {
   min-width: 0;
-  max-width: calc(100% - 40px);
+  max-width: calc(100% - 72px);
 }
 .chat-title span {
   overflow: hidden;

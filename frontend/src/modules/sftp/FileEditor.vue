@@ -263,7 +263,6 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 16px;
-  border-top: 1px solid #3a3f4b;
   background: #21252b;
 }
 </style>

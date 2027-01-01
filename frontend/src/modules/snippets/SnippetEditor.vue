@@ -7,9 +7,10 @@ import { snippetApi, windowApi } from "@/services/api";
 import { useWindowStore } from "@/stores/window";
 
 const props = defineProps({
-  dialogId: { type: String, required: true },
+  dialogId: { type: String, default: "" },
   snippet: { type: Object, default: () => ({}) },
 });
+const emit = defineEmits(["close"]);
 
 const win = useWindowStore();
 const { t } = useI18n();
@@ -36,13 +37,18 @@ watch(
   { deep: true },
 );
 
+/** 关闭编辑：系统弹窗走回传，当前窗口浮层走事件。 */
 async function close(ok: boolean) {
-  await windowApi.SubmitDialog({
-    dialog_id: props.dialogId,
-    kind: "snippet_editor",
-    ok,
-    value: "",
-  });
+  if (props.dialogId) {
+    await windowApi.SubmitDialog({
+      dialog_id: props.dialogId,
+      kind: "snippet_editor",
+      ok,
+      value: "",
+    });
+    return;
+  }
+  emit("close", Boolean(ok));
 }
 
 async function save() {
@@ -77,8 +83,10 @@ async function save() {
         <span>{{ t("snippet.remark") }}</span>
         <UiInput v-model="form.remark" />
       </label>
+      <!-- 立刻执行开关：勾选样式与权限弹窗一致 -->
       <label class="row">
         <input v-model="form.auto_run" type="checkbox" />
+        <i />
         <span>{{ t("snippet.autoRunHint") }}</span>
       </label>
       <p v-if="win.toast" class="toast">{{ win.toast }}</p>
@@ -115,12 +123,46 @@ label span {
   color: var(--text-muted);
 }
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
 }
 .row span {
   color: var(--text);
+}
+.row input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.row i {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1.5px solid color-mix(in srgb, var(--text-muted) 45%, var(--border));
+  border-radius: 5px;
+  background: var(--bg-elevated);
+}
+.row input:checked + i {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.row input:checked + i::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -1px;
+  border: solid var(--accent-text);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.row input:focus-visible + i {
+  box-shadow: var(--focus);
 }
 textarea {
   width: 100%;

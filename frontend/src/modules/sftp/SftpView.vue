@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { Events } from "@wailsio/runtime";
-import { ArrowLeft, ArrowRight, ArrowUpDown, Eye, EyeOff, File, Folder, RefreshCw, Search, Server } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, ArrowUpDown, Eye, EyeOff, File, Folder, RefreshCw, Search, Server, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
 import ContextMenu from "@/components/ContextMenu.vue";
+import PermissionDialog from "@/modules/sftp/PermissionDialog.vue";
 import { sftpApi } from "@/services/api";
 import { translateError } from "@/services/errors";
-import { confirmDialog, openFileEditor, pickHost, promptDialog } from "@/services/dialog";
+import { confirmDialog, openFileEditor, passwordDialog, pickHost, promptDialog } from "@/services/dialog";
 import { onPanelShow, revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
 import { useSettingsStore } from "@/stores/settings";
@@ -20,7 +21,9 @@ import type { FileEntry } from "@/types/models";
 
 const props = defineProps({
   hostId: { type: String, default: "" },
+  closable: { type: Boolean, default: false },
 });
+const emit = defineEmits(["close"]);
 
 const hosts = useHostsStore();
 const settings = useSettingsStore();
@@ -47,6 +50,8 @@ const remoteConnecting = ref(false);
 const clientId = ref("");
 const selectedHost = ref("");
 const menu = ref<any>(null);
+const permDialog = ref<any>(null);
+const permApplying = ref(false);
 const selectedLocal = ref<string[]>([]);
 const selectedRemote = ref<string[]>([]);
 const localAnchor = ref("");
@@ -54,7 +59,15 @@ const remoteAnchor = ref("");
 const splitEl = ref<HTMLElement | null>(null);
 const splitRatio = ref(readSplitRatio());
 const splitting = ref(false);
+const resizingCols = ref(false);
+const localListEl = ref<HTMLElement | null>(null);
+const remoteListEl = ref<HTMLElement | null>(null);
+const selecting = ref(false);
+const marquee = ref<any>(null);
 let stopSplit: (() => void) | null = null;
+let stopColResize: (() => void) | null = null;
+let stopMarquee: (() => void) | null = null;
+let marqueeDragged = false;
 let offConnect: (() => void) | null = null;
 let offShow: (() => void) | null = null;
 let offDrop: (() => void) | null = null;
@@ -71,6 +84,49 @@ function readSplitRatio() {
   }
   return Math.min(0.8, Math.max(0.2, raw));
 }
+
+const colMins: any = { name: 80, time: 88, size: 48, kind: 48 };
+const colDefaults: any = { name: 220, time: 136, size: 72, kind: 72 };
+
+/** 把列宽限制在可用范围内。 */
+function clampColWidth(key: string, value: any, fallback: number) {
+  const next = Number(value);
+  if (!Number.isFinite(next) || next <= 0) {
+    return fallback;
+  }
+  return Math.min(960, Math.max(Number(colMins[key] || 48), Math.round(next)));
+}
+
+/** 读取上次保存的文件列表列宽。 */
+function readColWidths() {
+  // 1. 没有记录时用默认列宽
+  // 2. 解析失败时回落默认值，避免坏数据把表格撑坏
+  try {
+    const raw = JSON.parse(getPref("uterm.sftp.cols") || "{}");
+    return {
+      name: clampColWidth("name", raw?.name, colDefaults.name),
+      time: clampColWidth("time", raw?.time, colDefaults.time),
+      size: clampColWidth("size", raw?.size, colDefaults.size),
+      kind: clampColWidth("kind", raw?.kind, colDefaults.kind),
+    };
+  } catch {
+    return { ...colDefaults };
+  }
+}
+
+/** 当前表格最小宽度，保证列宽之和不够时可以横向滚动。 */
+function tableMinWidth() {
+  const widths = colWidths.value || colDefaults;
+  return widths.name + widths.time + widths.size + colDefaults.kind;
+}
+
+/** 可拖动列用像素宽度，避免表格把剩余空间重新分给其它列。 */
+function colStyle(key: string) {
+  const width = Number(colWidths.value?.[key] || colDefaults[key] || 72);
+  return { width: `${width}px` };
+}
+
+const colWidths = ref(readColWidths());
 
 /** 读取某一侧隐藏文件开关；没有独立记录时回落到旧的统一开关。 */
 function readHiddenPref(side: "local" | "remote") {
@@ -122,10 +178,62 @@ function resetSplit() {
   void setPref("uterm.sftp.split", "0.5");
 }
 
+/** 拖动表头分隔线改变列宽。 */
+function startColResize(event: PointerEvent, key: string) {
+  // 1. 只响应左键，拦住冒泡以免触发列表框选
+  // 2. 按指针位移改对应列宽，并限制最小最大值；拖动时只高亮当前分隔线
+  // 3. 松开后写入偏好，左右列表共用同一套列宽
+  if (event.button !== 0) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  stopColResize?.();
+  const handle = event.currentTarget as HTMLElement;
+  const head = handle.parentElement;
+  const startWidth = Math.round(head?.getBoundingClientRect().width || colWidths.value[key] || colDefaults[key] || 72);
+  const startX = event.clientX;
+  resizingCols.value = true;
+  handle.classList.add("active");
+  handle.setPointerCapture(event.pointerId);
+  const onMove = (moveEvent: PointerEvent) => {
+    const next = clampColWidth(key, startWidth + (moveEvent.clientX - startX), colMins[key]);
+    colWidths.value = { ...colWidths.value, [key]: next };
+  };
+  const onUp = () => {
+    resizingCols.value = false;
+    handle.classList.remove("active");
+    void setPref("uterm.sftp.cols", JSON.stringify(colWidths.value));
+    handle.removeEventListener("pointermove", onMove);
+    handle.removeEventListener("pointerup", onUp);
+    handle.removeEventListener("pointercancel", onUp);
+    stopColResize = null;
+  };
+  stopColResize = onUp;
+  handle.addEventListener("pointermove", onMove);
+  handle.addEventListener("pointerup", onUp);
+  handle.addEventListener("pointercancel", onUp);
+}
+
+/** 双击列分隔线恢复该列默认宽度。 */
+function resetColWidth(key: string) {
+  colWidths.value = { ...colWidths.value, [key]: colDefaults[key] };
+  void setPref("uterm.sftp.cols", JSON.stringify(colWidths.value));
+}
+
 const localShown = () =>
   localFiles.value.filter((item) => item.name.toLowerCase().includes(localFilter.value.toLowerCase()));
 const remoteShown = () =>
   remoteFiles.value.filter((item) => item.name.toLowerCase().includes(remoteFilter.value.toLowerCase()));
+
+/** 空列表提示：目录本身为空，或搜索没有命中。 */
+function emptyListText(remote: boolean) {
+  const filter = remote ? remoteFilter.value : localFilter.value;
+  if (String(filter || "").trim()) {
+    return t("sftp.noMatch");
+  }
+  return t("sftp.emptyFolder");
+}
 
 /** 按当前可见列表统计文件夹和文件数量。 */
 function statsText(items: FileEntry[]) {
@@ -438,6 +546,115 @@ function selectEntry(event: MouseEvent, entry: FileEntry, remote: boolean) {
   }
 }
 
+/** 在文件列表里按住拖动框选多行。 */
+function startMarquee(event: PointerEvent, remote: boolean) {
+  // 1. 只响应左键，先记下起点；未超过拖动阈值时不捕获指针，避免挡住双击进入目录
+  // 2. 真正拖动后再捕获指针，按矩形命中可见行；按住 Ctrl/Cmd 时并入原选中
+  // 3. 松开后保留结果，并抑制随后的 click，避免被单击改回单选
+  if (event.button !== 0) {
+    return;
+  }
+  if ((event.target as HTMLElement | null)?.closest?.(".col-resizer")) {
+    return;
+  }
+  const list = remote ? remoteListEl.value : localListEl.value;
+  if (!list) {
+    return;
+  }
+  stopMarquee?.();
+  marqueeDragged = false;
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const pointerId = event.pointerId;
+  const base = [...selectedPaths(remote)];
+  const additive = event.ctrlKey || event.metaKey;
+
+  const applyHits = (moveEvent: PointerEvent) => {
+    const box = list.getBoundingClientRect();
+    const left = Math.min(startX, moveEvent.clientX);
+    const right = Math.max(startX, moveEvent.clientX);
+    const top = Math.min(startY, moveEvent.clientY);
+    const bottom = Math.max(startY, moveEvent.clientY);
+    marquee.value = {
+      remote,
+      left: left - box.left + list.scrollLeft,
+      top: top - box.top + list.scrollTop,
+      width: Math.max(0, right - left),
+      height: Math.max(0, bottom - top),
+    };
+    const shown = remote ? remoteShown() : localShown();
+    const rows = Array.from(list.querySelectorAll("tbody tr"));
+    const hit: string[] = [];
+    rows.forEach((row, index) => {
+      const rect = row.getBoundingClientRect();
+      const overlap = rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top;
+      if (overlap && shown[index]) {
+        hit.push(shown[index].path);
+      }
+    });
+    const next = additive ? Array.from(new Set([...base, ...hit])) : hit;
+    if (remote) {
+      selectedRemote.value = next;
+      remoteAnchor.value = next[next.length - 1] || "";
+    } else {
+      selectedLocal.value = next;
+      localAnchor.value = next[next.length - 1] || "";
+    }
+  };
+
+  const onMove = (moveEvent: PointerEvent) => {
+    if (!marqueeDragged && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) {
+      return;
+    }
+    if (!marqueeDragged) {
+      marqueeDragged = true;
+      selecting.value = true;
+      list.setPointerCapture(pointerId);
+    }
+    applyHits(moveEvent);
+    if (moveEvent.clientY < list.getBoundingClientRect().top + 24) {
+      list.scrollTop -= 16;
+    } else if (moveEvent.clientY > list.getBoundingClientRect().bottom - 24) {
+      list.scrollTop += 16;
+    }
+    if (moveEvent.clientX < list.getBoundingClientRect().left + 24) {
+      list.scrollLeft -= 16;
+    } else if (moveEvent.clientX > list.getBoundingClientRect().right - 24) {
+      list.scrollLeft += 16;
+    }
+  };
+  const onUp = () => {
+    selecting.value = false;
+    marquee.value = null;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+    stopMarquee = null;
+  };
+  stopMarquee = onUp;
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+}
+
+/** 拖动框选结束后忽略紧随其后的单击。 */
+function onEntryClick(event: MouseEvent, entry: FileEntry, remote: boolean) {
+  if (marqueeDragged) {
+    marqueeDragged = false;
+    return;
+  }
+  selectEntry(event, entry, remote);
+}
+
+/** 双击进入目录或打开文件；刚拖过框选时不触发。 */
+function onEntryDblClick(entry: FileEntry, remote: boolean) {
+  if (marqueeDragged) {
+    marqueeDragged = false;
+    return;
+  }
+  void openEntry(entry, remote);
+}
+
 function transferTargets(entry: FileEntry, remote: boolean) {
   const selected = selectedPaths(remote);
   if (selected.includes(entry.path) && selected.length) {
@@ -513,6 +730,7 @@ const menuItems = () => {
     ...(menu.value.entry?.is_dir ? [] : [{ id: "edit", label: t("sftp.edit") }]),
     { id: "copy", label: t("sftp.copyPath") },
     { id: "rename", label: t("sftp.rename") },
+    { id: "permissions", label: t("sftp.permissions") },
     { id: "delete", label: t("sftp.delete"), danger: true },
     { id: "refresh", label: t("sftp.refresh") },
     { id: "mkdir", label: t("sftp.mkdir") },
@@ -556,6 +774,8 @@ async function onMenu(action: string) {
     } else if (action === "copy") {
       await navigator.clipboard.writeText(entry.path);
       win.showToast(t("sftp.copied"));
+    } else if (action === "permissions") {
+      openPermissions(entry, remote);
     } else if (action === "upload" && !remote && clientId.value) {
       await sftpApi.EnqueueUploads(clientId.value, transferTargets(entry, false), remotePath.value);
       win.showToast(t("transfer.queued"));
@@ -566,6 +786,115 @@ async function onMenu(action: string) {
   } catch (err: any) {
     win.showToast(translateError(err?.message || "", t("sftp.actionFailed")));
   }
+}
+
+/** 提交中不允许关掉权限面板，避免密码框还开着时状态丢失。 */
+function closePermissions() {
+  if (permApplying.value) {
+    return;
+  }
+  permDialog.value = null;
+}
+
+/** 打开可视化权限面板，多选时沿用当前选中项。 */
+function openPermissions(entry: FileEntry, remote: boolean) {
+  // 1. 取出当前栏选中路径，没有多选时只改右键目标
+  // 2. 用列表里的最新权限回填面板
+  const paths = transferTargets(entry, remote);
+  const files = remote ? remoteFiles.value : localFiles.value;
+  const items = paths
+    .map((path) => files.find((item) => item.path === path))
+    .filter(Boolean) as FileEntry[];
+  const current = items[0] || entry;
+  permDialog.value = {
+    remote,
+    paths,
+    name: current.name,
+    path: current.path,
+    mode: current.mode,
+    count: paths.length,
+    hasDir: items.some((item) => item.is_dir) || Boolean(entry.is_dir),
+  };
+}
+
+/** 判断后端是否因为权限不够拒绝改权限。 */
+function isPermissionDenied(err: any) {
+  const text = String(err?.message || "");
+  return text.includes("权限不足") || text.toLowerCase().includes("permission denied");
+}
+
+/** 判断 sudo 是否还要密码。 */
+function needsSudoPassword(err: any) {
+  const text = String(err?.message || "");
+  return text.includes("需要sudo密码") || text.toLowerCase().includes("password is required");
+}
+
+/** 提交权限修改；远端权限不足时再走 sudo 和密码弹窗。 */
+async function applyPermissions(payload: any) {
+  // 1. 取出面板目标和权限值，提交期间禁止重复点击
+  // 2. 本地直接 chmod；远端先走 SFTP，权限不足再试免密 sudo
+  // 3. sudo 需要密码时弹出密文框，取消则停在权限面板，不把密码写入日志
+  const current = permDialog.value;
+  if (!current || permApplying.value) {
+    return;
+  }
+  const mode = Number(payload?.mode);
+  const recursive = Boolean(payload?.recursive);
+  const paths = Array.isArray(current.paths) ? current.paths : [];
+  if (!paths.length || !Number.isFinite(mode)) {
+    return;
+  }
+  permApplying.value = true;
+  try {
+    if (!current.remote) {
+      await sftpApi.ChmodLocal(paths, mode, recursive);
+    } else {
+      await chmodRemoteWithAuth(paths, mode, recursive);
+    }
+    permDialog.value = null;
+    current.remote ? await loadRemote() : await loadLocal();
+    win.showToast(t("sftp.permSaved"));
+  } catch (err: any) {
+    if (err?.cancelled) {
+      return;
+    }
+    win.showToast(translateError(err?.message || "", t("sftp.actionFailed")));
+  } finally {
+    permApplying.value = false;
+  }
+}
+
+/** 远端改权限：SFTP 失败后尝试 sudo，必要时弹出密码框。 */
+async function chmodRemoteWithAuth(paths: string[], mode: number, recursive: boolean) {
+  // 1. 先按当前登录用户改权限
+  // 2. 权限不足时先试免密 sudo，避免无谓弹密码框
+  // 3. 需要密码时密文输入；取消视为放弃本次提交
+  try {
+    await sftpApi.ChmodRemote(clientId.value, paths, mode, recursive, false, "");
+    return;
+  } catch (err: any) {
+    if (!isPermissionDenied(err)) {
+      throw err;
+    }
+  }
+  try {
+    await sftpApi.ChmodRemote(clientId.value, paths, mode, recursive, true, "");
+    return;
+  } catch (err: any) {
+    if (!needsSudoPassword(err)) {
+      throw err;
+    }
+  }
+  const password = await passwordDialog(t("sftp.sudoPassword"), t("sftp.sudoPasswordHint"));
+  if (password == null) {
+    const cancelled: any = new Error("cancelled");
+    cancelled.cancelled = true;
+    throw cancelled;
+  }
+  if (!password) {
+    throw new Error(t("sftp.sudoPasswordRequired"));
+  }
+  await sftpApi.ChmodRemote(clientId.value, paths, mode, recursive, true, password);
 }
 
 const offTransfer = Events.On("sftp:transfer", (ev: any) => {
@@ -590,6 +919,7 @@ onMounted(async () => {
     await loadPrefs(true);
     await Promise.all([settings.load(), win.bootstrapPanel(), hosts.load()]);
     splitRatio.value = readSplitRatio();
+    colWidths.value = readColWidths();
     showLocalHidden.value = readHiddenPref("local");
     showRemoteHidden.value = readHiddenPref("remote");
   } else {
@@ -647,6 +977,8 @@ onUnmounted(() => {
   offDrop?.();
   window.removeEventListener("keydown", onPaneKey);
   stopSplit?.();
+  stopColResize?.();
+  stopMarquee?.();
   connectSeq += 1;
   if (clientId.value) {
     sftpApi.CloseRemote(clientId.value);
@@ -658,8 +990,8 @@ onUnmounted(() => {
   <div
     ref="splitEl"
     class="sftp"
-    :class="{ splitting }"
-    :style="{ gridTemplateColumns: `${splitRatio}fr 1px ${1 - splitRatio}fr` }"
+    :class="{ splitting, 'resizing-cols': resizingCols }"
+    :style="{ gridTemplateColumns: `minmax(0, ${splitRatio}fr) 1px minmax(0, ${1 - splitRatio}fr)` }"
   >
     <section id="sftp-local" class="pane" data-file-drop-target="sftp-local">
       <header>
@@ -696,24 +1028,38 @@ onUnmounted(() => {
       </div>
       <div class="body">
         <div v-if="localError && !localLoading" class="list-error">{{ localError }}</div>
-        <div v-else class="list" :class="{ dim: localLoading && localFiles.length }" data-file-drop-target="sftp-local" @contextmenu.prevent="openMenu($event, null, false)">
-          <table>
+        <div
+          v-else
+          ref="localListEl"
+          class="list"
+          :class="{ dim: localLoading && localFiles.length, selecting }"
+          data-file-drop-target="sftp-local"
+          @pointerdown="startMarquee($event, false)"
+          @contextmenu.prevent="openMenu($event, null, false)"
+        >
+          <div v-if="marquee && !marquee.remote" class="marquee" :style="{ left: `${marquee.left}px`, top: `${marquee.top}px`, width: `${marquee.width}px`, height: `${marquee.height}px` }" />
+          <table :style="{ minWidth: `${tableMinWidth()}px` }">
             <colgroup>
-              <col class="col-name" />
-              <col class="col-time" />
-              <col class="col-size" />
+              <col class="col-name" :style="colStyle('name')" />
+              <col class="col-time" :style="colStyle('time')" />
+              <col class="col-size" :style="colStyle('size')" />
               <col class="col-kind" />
             </colgroup>
             <thead>
-              <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
+              <tr>
+                <th>{{ t("sftp.name") }}<span class="col-resizer" @pointerdown="startColResize($event, 'name')" @dblclick.stop="resetColWidth('name')" /></th>
+                <th>{{ t("sftp.modified") }}<span class="col-resizer" @pointerdown="startColResize($event, 'time')" @dblclick.stop="resetColWidth('time')" /></th>
+                <th>{{ t("sftp.size") }}<span class="col-resizer" @pointerdown="startColResize($event, 'size')" @dblclick.stop="resetColWidth('size')" /></th>
+                <th>{{ t("sftp.kind") }}</th>
+              </tr>
             </thead>
             <tbody>
               <tr
                 v-for="item in localShown()"
                 :key="item.path"
                 :class="{ selected: isSelected(item.path, false) }"
-                @click="selectEntry($event, item, false)"
-                @dblclick="openEntry(item, false)"
+                @click="onEntryClick($event, item, false)"
+                @dblclick="onEntryDblClick(item, false)"
                 @contextmenu.prevent.stop="openMenu($event, item, false)"
               >
                 <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
@@ -723,6 +1069,8 @@ onUnmounted(() => {
               </tr>
             </tbody>
           </table>
+          <!-- 空目录或搜索无结果时给出提示，避免只剩白底 -->
+          <div v-if="!localLoading && !localShown().length" class="list-empty">{{ emptyListText(false) }}</div>
         </div>
         <!-- 进入目录或首次打开时盖一层加载，避免列表突然跳出 -->
         <div v-if="localLoading" class="list-loading">
@@ -770,6 +1118,9 @@ onUnmounted(() => {
           <UiButton icon :title="t('sftp.transferCenter')" @click="transfer.show()">
             <UiIcon :icon="ArrowUpDown" :size="15" />
           </UiButton>
+          <UiButton v-if="props.closable" icon :title="t('tab.close')" @click="emit('close')">
+            <UiIcon :icon="X" :size="15" />
+          </UiButton>
         </div>
       </header>
       <div v-if="!clientId && !remoteConnecting" class="empty">
@@ -796,24 +1147,38 @@ onUnmounted(() => {
         </div>
         <div class="body">
           <div v-if="remoteError && !remoteLoading && !remoteConnecting" class="list-error">{{ remoteError }}</div>
-          <div v-else class="list" :class="{ dim: (remoteLoading || remoteConnecting) && remoteFiles.length }" data-file-drop-target="sftp-remote" @contextmenu.prevent="openMenu($event, null, true)">
-            <table>
+          <div
+            v-else
+            ref="remoteListEl"
+            class="list"
+            :class="{ dim: (remoteLoading || remoteConnecting) && remoteFiles.length, selecting }"
+            data-file-drop-target="sftp-remote"
+            @pointerdown="startMarquee($event, true)"
+            @contextmenu.prevent="openMenu($event, null, true)"
+          >
+            <div v-if="marquee && marquee.remote" class="marquee" :style="{ left: `${marquee.left}px`, top: `${marquee.top}px`, width: `${marquee.width}px`, height: `${marquee.height}px` }" />
+            <table :style="{ minWidth: `${tableMinWidth()}px` }">
               <colgroup>
-                <col class="col-name" />
-                <col class="col-time" />
-                <col class="col-size" />
+                <col class="col-name" :style="colStyle('name')" />
+                <col class="col-time" :style="colStyle('time')" />
+                <col class="col-size" :style="colStyle('size')" />
                 <col class="col-kind" />
               </colgroup>
               <thead>
-                <tr><th>{{ t("sftp.name") }}</th><th>{{ t("sftp.modified") }}</th><th>{{ t("sftp.size") }}</th><th>{{ t("sftp.kind") }}</th></tr>
+                <tr>
+                  <th>{{ t("sftp.name") }}<span class="col-resizer" @pointerdown="startColResize($event, 'name')" @dblclick.stop="resetColWidth('name')" /></th>
+                  <th>{{ t("sftp.modified") }}<span class="col-resizer" @pointerdown="startColResize($event, 'time')" @dblclick.stop="resetColWidth('time')" /></th>
+                  <th>{{ t("sftp.size") }}<span class="col-resizer" @pointerdown="startColResize($event, 'size')" @dblclick.stop="resetColWidth('size')" /></th>
+                  <th>{{ t("sftp.kind") }}</th>
+                </tr>
               </thead>
               <tbody>
                 <tr
                   v-for="item in remoteShown()"
                   :key="item.path"
                   :class="{ selected: isSelected(item.path, true) }"
-                  @click="selectEntry($event, item, true)"
-                  @dblclick="openEntry(item, true)"
+                  @click="onEntryClick($event, item, true)"
+                  @dblclick="onEntryDblClick(item, true)"
                   @contextmenu.prevent.stop="openMenu($event, item, true)"
                 >
                   <td class="name"><span class="name-inner"><UiIcon :icon="item.is_dir ? Folder : File" :size="14" /><span class="name-text">{{ item.name }}</span></span></td>
@@ -823,6 +1188,8 @@ onUnmounted(() => {
                 </tr>
               </tbody>
             </table>
+          <!-- 空目录或搜索无结果时给出提示，避免只剩白底 -->
+          <div v-if="!remoteConnecting && !remoteLoading && !remoteShown().length" class="list-empty">{{ emptyListText(true) }}</div>
           </div>
           <!-- 连接或列目录时显示加载，慢请求也能看到反馈 -->
           <div v-if="remoteConnecting || remoteLoading" class="list-loading">
@@ -851,19 +1218,34 @@ onUnmounted(() => {
       @close="menu = null"
       @select="onMenu"
     />
+    <PermissionDialog
+      :open="Boolean(permDialog)"
+      :name="permDialog?.name || ''"
+      :path="permDialog?.path || ''"
+      :mode="permDialog?.mode || ''"
+      :count="permDialog?.count || 1"
+      :has-dir="Boolean(permDialog?.hasDir)"
+      :applying="permApplying"
+      @close="closePermissions"
+      @apply="applyPermissions"
+    />
   </div>
 </template>
 
 <style scoped lang="scss">
 .sftp {
+  width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   position: relative;
+  overflow: hidden;
   background: var(--bg-elevated);
 }
-.sftp.splitting {
+.sftp.splitting,
+.sftp.resizing-cols {
   cursor: col-resize;
   user-select: none;
 }
@@ -892,14 +1274,23 @@ onUnmounted(() => {
 }
 header {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   padding: 10px 10px 8px;
   flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+header strong {
+  flex: none;
 }
 header :deep(.ui-input) {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 96px;
+  width: auto;
+  min-width: 72px;
   height: 32px;
   line-height: 30px;
 }
@@ -909,8 +1300,10 @@ header :deep(.ui-input) {
 }
 .tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
+  flex: none;
+  max-width: 100%;
 }
 .nav {
   display: flex;
@@ -918,9 +1311,14 @@ header :deep(.ui-input) {
   gap: 6px;
   padding: 0 10px 8px;
   flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .path {
   flex: 1;
+  width: auto;
   min-width: 0;
   color: var(--text-muted);
   font-size: 12px;
@@ -934,8 +1332,34 @@ header :deep(.ui-input) {
 }
 .list {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.list-empty {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+.list.selecting {
+  user-select: none;
+  cursor: default;
+}
+.marquee {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .list.dim {
   opacity: 0.45;
@@ -1023,20 +1447,43 @@ header :deep(.ui-input) {
   text-align: center;
 }
 table {
+  /* 栏宽不够时保持列宽，交给列表横向滚动，避免列被挤扁互相遮挡 */
   width: 100%;
+  min-width: 460px;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: 13px;
 }
-.col-name { width: auto; }
-.col-time { width: 128px; }
-.col-size { width: 64px; }
-.col-kind { width: 68px; }
+.col-name { width: 220px; }
+.col-time { width: 136px; }
+.col-size { width: 72px; }
+.col-kind { width: auto; min-width: 72px; }
 thead th {
   position: sticky;
   top: 0;
+  overflow: visible;
   background: var(--bg-elevated);
   z-index: 1;
+}
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 1px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--border);
+}
+.col-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.col-resizer:hover,
+.col-resizer.active {
+  background: var(--accent);
 }
 th, td {
   text-align: left;
@@ -1085,7 +1532,9 @@ td.kind {
   justify-content: center;
   gap: 8px;
   flex: 1;
+  min-width: 0;
   min-height: 0;
+  padding: 16px;
   color: var(--text-muted);
   text-align: center;
 }

@@ -2,6 +2,8 @@ import { Events } from "@wailsio/runtime";
 import { hostsApi, windowApi } from "@/services/api";
 import { i18n } from "@/i18n";
 import { useAppDialogStore } from "@/stores/appDialog";
+import { useHostEditorStore } from "@/stores/hostEditor";
+import { useSnippetEditorStore } from "@/stores/snippetEditor";
 import { useHostPickerStore } from "@/stores/hostPicker";
 import { useWindowStore } from "@/stores/window";
 
@@ -78,6 +80,11 @@ export async function promptDialog(title: string, value = "") {
   return useAppDialogStore().prompt(title, value);
 }
 
+/** 密码弹窗，密文输入，取消时返回 null。 */
+export async function passwordDialog(title: string, message = "") {
+  return useAppDialogStore().password(title, message);
+}
+
 /** 确认弹窗。盖在当前窗口上，不再另开系统窗口。 */
 export async function confirmDialog(title: string, message: string, danger = false, labels: any = null) {
   return useAppDialogStore().confirm(title, message, danger, labels);
@@ -104,26 +111,14 @@ export async function openFileEditor(file: any, title: string) {
   });
 }
 
-/** 打开脚本片段编辑窗口。 */
+/** 在当前窗口编辑脚本片段，取消或保存后返回。不再另开系统窗口。 */
 export async function openSnippetEditor(snippet: any, title: string) {
-  await openDialog({
-    kind: "snippet_editor",
-    title,
-    payload: JSON.stringify(snippet || {}),
-    width: 560,
-    height: 460,
-  });
+  return useSnippetEditorStore().show(snippet || {}, title);
 }
 
-/** 打开主机编辑窗口。 */
+/** 在当前窗口编辑主机，取消或保存后返回。不再另开系统窗口。 */
 export async function openHostEditor(host: any, title: string) {
-  await openDialog({
-    kind: "host_editor",
-    title,
-    payload: JSON.stringify(host || {}),
-    width: 700,
-    height: 520,
-  });
+  return useHostEditorStore().show(host || {}, title);
 }
 
 /** 在当前窗口选择一台主机，取消时返回空。 */

@@ -142,6 +142,87 @@ func TestImportFolder(t *testing.T) {
 	}
 }
 
+func TestScanLocalTreeFollowsDirSymlink(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	if err := os.Mkdir(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "a.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(realDir, link); err != nil {
+		t.Fatal(err)
+	}
+	entries, total, isDir, err := scanLocalTree(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isDir || total != 2 {
+		t.Fatalf("dir=%v total=%d", isDir, total)
+	}
+	var files int
+	for _, entry := range entries {
+		if !entry.isDir {
+			files++
+		}
+	}
+	if files != 1 {
+		t.Fatalf("files=%d entries=%d", files, len(entries))
+	}
+}
+
+func TestImportKeepsFileAndFolderKinds(t *testing.T) {
+	srcRoot := t.TempDir()
+	dstRoot := t.TempDir()
+	fileSrc := filepath.Join(srcRoot, "note.txt")
+	if err := os.WriteFile(fileSrc, []byte("file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dirSrc := filepath.Join(srcRoot, "pack")
+	if err := os.Mkdir(dirSrc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirSrc, "a.txt"), []byte("dir"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(nil, nil, nil)
+	jobs, err := svc.EnqueueImports([]string{fileSrc, dirSrc}, dstRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("jobs = %d", len(jobs))
+	}
+	for _, job := range jobs {
+		if err := svc.waitJob(job.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fileInfo, err := os.Stat(filepath.Join(dstRoot, "note.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fileInfo.IsDir() {
+		t.Fatal("file was written as directory")
+	}
+	dirInfo, err := os.Stat(filepath.Join(dstRoot, "pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dirInfo.IsDir() {
+		t.Fatal("folder was written as file")
+	}
+	got, err := os.ReadFile(filepath.Join(dstRoot, "pack", "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "dir" {
+		t.Fatalf("content = %s", got)
+	}
+}
+
 func TestParseSHA256AndQuote(t *testing.T) {
 	sum := parseSHA256("2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae  file")
 	if len(sum) != 32 {

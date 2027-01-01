@@ -122,13 +122,25 @@ func (s *Service) ListLocal(dir string, showHidden bool) ([]FileEntry, error) {
 		if err != nil {
 			continue
 		}
+		full := filepath.Join(abs, name)
+		isDir := localIsDir(full, info)
+		size := info.Size()
+		mode := info.Mode()
+		modTime := info.ModTime()
+		if isDir && info.Mode()&os.ModeSymlink != 0 {
+			if followed, statErr := os.Stat(full); statErr == nil {
+				size = followed.Size()
+				mode = followed.Mode()
+				modTime = followed.ModTime()
+			}
+		}
 		out = append(out, FileEntry{
 			Name:    name,
-			Path:    filepath.Join(abs, name),
-			Size:    info.Size(),
-			Mode:    info.Mode().String(),
-			IsDir:   entry.IsDir(),
-			ModTime: info.ModTime().Format("2006-01-02 15:04"),
+			Path:    full,
+			Size:    size,
+			Mode:    mode.String(),
+			IsDir:   isDir,
+			ModTime: modTime.Format("2006-01-02 15:04"),
 		})
 	}
 	return out, nil
@@ -216,7 +228,7 @@ func (s *Service) ListRemote(clientID, dir string, showHidden bool) ([]FileEntry
 		}
 		return nil, fmt.Errorf("无法读取远端目录")
 	}
-	if !info.IsDir() {
+	if !remoteIsDir(item.client, clean, info) {
 		return nil, fmt.Errorf("路径不是目录")
 	}
 	entries, err := item.client.ReadDir(clean)
@@ -229,12 +241,14 @@ func (s *Service) ListRemote(clientID, dir string, showHidden bool) ([]FileEntry
 		if !showHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
+		full := path.Join(clean, name)
+		isDir := remoteIsDir(item.client, full, info)
 		out = append(out, FileEntry{
 			Name:    name,
-			Path:    path.Join(clean, name),
+			Path:    full,
 			Size:    info.Size(),
 			Mode:    info.Mode().String(),
-			IsDir:   info.IsDir(),
+			IsDir:   isDir,
 			ModTime: info.ModTime().Format("2006-01-02 15:04"),
 		})
 	}
@@ -310,7 +324,7 @@ func (s *Service) ReadRemote(clientID, target string) (FileContent, error) {
 	if err != nil {
 		return FileContent{}, fmt.Errorf("远端文件不存在")
 	}
-	if info.IsDir() {
+	if remoteIsDir(item.client, clean, info) {
 		return FileContent{}, fmt.Errorf("不能编辑目录")
 	}
 	if info.Size() > maxEditSize {
@@ -348,7 +362,7 @@ func (s *Service) WriteRemote(clientID, target, content string) error {
 		return err
 	}
 	clean := cleanRemotePath(target)
-	if info, statErr := item.client.Stat(clean); statErr == nil && info.IsDir() {
+	if info, statErr := item.client.Stat(clean); statErr == nil && remoteIsDir(item.client, clean, info) {
 		return fmt.Errorf("不能编辑目录")
 	}
 	file, err := item.client.Create(clean)
@@ -435,11 +449,11 @@ func (s *Service) RemoveRemote(clientID, target string) error {
 	if err != nil {
 		return err
 	}
-	info, err := item.client.Stat(target)
+	info, err := item.client.Lstat(target)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
+	if remoteIsDir(item.client, target, info) {
 		return removeRemoteAll(item.client, target)
 	}
 	return item.client.Remove(target)
@@ -452,7 +466,7 @@ func removeRemoteAll(client *sftp.Client, target string) error {
 	}
 	for _, entry := range entries {
 		child := path.Join(target, entry.Name())
-		if entry.IsDir() {
+		if remoteIsDir(client, child, entry) {
 			if err := removeRemoteAll(client, child); err != nil {
 				return err
 			}

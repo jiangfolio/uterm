@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
+import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
 import { useAppDialogStore } from "@/stores/appDialog";
 
@@ -12,15 +14,17 @@ const rootEl = ref<HTMLElement | null>(null);
 watch(
   () => dialog.open,
   async (open) => {
-    if (!open || dialog.kind !== "prompt") {
+    if (!open || (dialog.kind !== "prompt" && dialog.kind !== "password")) {
       return;
     }
     // 1. 等输入框渲染出来
-    // 2. 聚焦并选中已有文本，方便直接改名
+    // 2. 普通输入框选中已有文本；密码框只聚焦，避免明文闪现
     await nextTick();
     const input = rootEl.value?.querySelector("input") as HTMLInputElement | null;
     input?.focus();
-    input?.select();
+    if (dialog.kind === "prompt") {
+      input?.select();
+    }
   },
 );
 
@@ -50,6 +54,9 @@ onUnmounted(() => {
     <section class="dialog" @click.stop>
       <header>
         <strong>{{ dialog.title }}</strong>
+        <button type="button" class="icon-close" :title="t('tab.close')" @click="dialog.cancel()">
+          <UiIcon :icon="X" :size="16" />
+        </button>
       </header>
       <UiInput
         v-if="dialog.kind === 'prompt'"
@@ -57,6 +64,16 @@ onUnmounted(() => {
         :placeholder="dialog.title"
         @keyup.enter="dialog.accept()"
       />
+      <template v-else-if="dialog.kind === 'password'">
+        <p v-if="dialog.message" class="message">{{ dialog.message }}</p>
+        <!-- 密码认证只走密文框，确认前不回显 -->
+        <UiInput
+          v-model="dialog.value"
+          type="password"
+          :placeholder="dialog.title"
+          @keyup.enter="dialog.accept()"
+        />
+      </template>
       <p v-else class="message">{{ dialog.message }}</p>
       <!-- 同名冲突可一次应用到后续冲突项 -->
       <label v-if="dialog.kind === 'conflict'" class="apply">
@@ -79,7 +96,7 @@ onUnmounted(() => {
 .mask {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 80;
   display: grid;
   place-items: center;
   background: rgba(28, 28, 30, 0.18);
@@ -89,12 +106,33 @@ onUnmounted(() => {
   display: grid;
   gap: 14px;
   padding: 16px;
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 header strong {
   font-size: 15px;
+}
+.icon-close {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.icon-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .message {
   margin: 0;

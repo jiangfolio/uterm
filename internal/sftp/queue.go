@@ -237,6 +237,61 @@ func (s *Service) CancelAllTransfers() {
 	}
 }
 
+// RetryTransfer 把失败或已取消的任务按原路径重新入队，并去掉旧记录。
+func (s *Service) RetryTransfer(id string) (TransferJob, error) {
+	// 1. 只允许失败或已取消的任务重试
+	// 2. 按原连接、路径和方向重新入队
+	// 3. 入队成功后再删掉旧记录，避免失败时丢失原任务
+	job := s.findJob(id)
+	if job == nil {
+		return TransferJob{}, fmt.Errorf("传输任务不存在")
+	}
+	s.jobMu.Lock()
+	status := job.Status
+	clientID := job.ClientID
+	src := job.Src
+	dst := job.Dst
+	direction := job.Direction
+	s.jobMu.Unlock()
+	if status != "failed" && status != "cancelled" {
+		return TransferJob{}, fmt.Errorf("只能重试失败或已取消的任务")
+	}
+	next, err := s.enqueueTransfer(clientID, src, dst, direction, "")
+	if err != nil {
+		return TransferJob{}, err
+	}
+	_ = s.RemoveTransfer(id)
+	return next, nil
+}
+
+// RemoveTransfer 删除一条已结束记录；未结束任务需先取消。
+func (s *Service) RemoveTransfer(id string) error {
+	// 1. 找到目标任务
+	// 2. 未结束任务拒绝删除，避免传输中途丢记录
+	// 3. 从列表移除并通知前端
+	job := s.findJob(id)
+	if job == nil {
+		return fmt.Errorf("传输任务不存在")
+	}
+	s.jobMu.Lock()
+	status := job.Status
+	if status != "done" && status != "failed" && status != "cancelled" {
+		s.jobMu.Unlock()
+		return fmt.Errorf("传输尚未结束")
+	}
+	kept := make([]*transferJob, 0, len(s.jobs))
+	for _, item := range s.jobs {
+		if item == nil || item.ID == job.ID {
+			continue
+		}
+		kept = append(kept, item)
+	}
+	s.jobs = kept
+	s.jobMu.Unlock()
+	s.emitTransfers()
+	return nil
+}
+
 // ClearTransferRecords 清掉已结束、失败和已取消的记录。
 func (s *Service) ClearTransferRecords() {
 	s.jobMu.Lock()
@@ -316,12 +371,13 @@ func (s *Service) enqueueTransfer(clientID, src, dst, direction, batchID string)
 	isDir := false
 	if direction == "download" {
 		if item, err := s.remote(clientID); err == nil && item.client != nil {
-			if info, statErr := item.client.Lstat(cleanRemotePath(src)); statErr == nil {
-				isDir = info.IsDir()
+			clean := cleanRemotePath(src)
+			if info, statErr := item.client.Lstat(clean); statErr == nil {
+				isDir = remoteIsDir(item.client, clean, info)
 			}
 		}
 	} else if info, err := os.Lstat(src); err == nil {
-		isDir = info.IsDir()
+		isDir = localIsDir(src, info)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &transferJob{
@@ -575,16 +631,16 @@ func (s *Service) resolveConflict(job *transferJob, target string, remoteDest bo
 	exists := false
 	isDir := false
 	if localDest {
-		info, err := os.Stat(target)
+		info, err := os.Lstat(target)
 		if err == nil {
 			exists = true
-			isDir = info.IsDir()
+			isDir = localIsDir(target, info)
 		}
 	} else if remoteDest && item != nil && item.client != nil {
-		info, err := item.client.Stat(target)
+		info, err := item.client.Lstat(target)
 		if err == nil {
 			exists = true
-			isDir = info.IsDir()
+			isDir = remoteIsDir(item.client, target, info)
 		}
 	}
 	if !exists {

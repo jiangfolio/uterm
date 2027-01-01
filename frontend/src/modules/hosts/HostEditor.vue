@@ -10,9 +10,10 @@ import { useHostsStore } from "@/stores/hosts";
 import { useWindowStore } from "@/stores/window";
 
 const props = defineProps({
-  dialogId: { type: String, required: true },
+  dialogId: { type: String, default: "" },
   host: { type: Object, default: () => ({}) },
 });
+const emit = defineEmits(["close"]);
 
 const hosts = useHostsStore();
 const win = useWindowStore();
@@ -96,13 +97,18 @@ const authOptions = computed(() => [
   { value: "agent", label: t("hostEditor.agentAuth") },
 ]);
 
+/** 关闭编辑：系统弹窗走回传，当前窗口浮层走事件。 */
 async function close(ok: boolean) {
-  await windowApi.SubmitDialog({
-    dialog_id: props.dialogId,
-    kind: "host_editor",
-    ok,
-    value: "",
-  });
+  if (props.dialogId) {
+    await windowApi.SubmitDialog({
+      dialog_id: props.dialogId,
+      kind: "host_editor",
+      ok,
+      value: "",
+    });
+    return;
+  }
+  emit("close", Boolean(ok));
 }
 
 function formPayload() {
@@ -234,7 +240,7 @@ async function save() {
   gap: 8px;
   padding: 12px 16px;
   border-top: 0;
-  background: var(--bg);
+  background: transparent;
 }
 .footer-actions {
   display: flex;

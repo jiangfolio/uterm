@@ -29,6 +29,20 @@ export function CancelTransfer(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * ChmodLocal 修改本地文件或目录权限。
+ */
+export function ChmodLocal(targets: string[] | null, mode: number, recursive: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4101615619, targets, mode, recursive);
+}
+
+/**
+ * ChmodRemote 修改远端文件或目录权限。sudo 为真时改走远端 sudo chmod。
+ */
+export function ChmodRemote(clientID: string, targets: string[] | null, mode: number, recursive: boolean, sudo: boolean, password: string): $CancellablePromise<void> {
+    return $Call.ByID(1073208702, clientID, targets, mode, recursive, sudo, password);
+}
+
+/**
  * ClearTransferRecords 清掉已结束、失败和已取消的记录。
  */
 export function ClearTransferRecords(): $CancellablePromise<void> {
@@ -183,6 +197,13 @@ export function RemoveRemote(clientID: string, target: string): $CancellableProm
 }
 
 /**
+ * RemoveTransfer 删除一条已结束记录；未结束任务需先取消。
+ */
+export function RemoveTransfer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3220058664, id);
+}
+
+/**
  * RenameLocal 重命名本地文件。
  */
 export function RenameLocal($from: string, to: string): $CancellablePromise<void> {
@@ -215,6 +236,13 @@ export function ResumeAllTransfers(): $CancellablePromise<void> {
  */
 export function ResumeTransfer(id: string): $CancellablePromise<void> {
     return $Call.ByID(2868618679, id);
+}
+
+/**
+ * RetryTransfer 把失败或已取消的任务按原路径重新入队，并去掉旧记录。
+ */
+export function RetryTransfer(id: string): $CancellablePromise<$models.TransferJob> {
+    return $Call.ByID(1814417764, id);
 }
 
 /**

@@ -9,6 +9,7 @@ const prefKeys = [
   "uterm.sftp.show_hidden",
   "uterm.sftp.show_hidden_local",
   "uterm.sftp.show_hidden_remote",
+  "uterm.sftp.cols",
   "uterm.term.sftp.height",
   "uterm.rail.agent.width",
 ];

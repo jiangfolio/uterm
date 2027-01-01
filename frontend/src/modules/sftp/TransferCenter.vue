@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { ArrowUpDown, Pause, Play, Search, Trash2, X } from "@lucide/vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { Pause, Play, RotateCcw, Search, Trash2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
@@ -8,6 +8,7 @@ import UiInput from "@/components/UiInput.vue";
 import UiSelect from "@/components/UiSelect.vue";
 import { sftpApi } from "@/services/api";
 import { conflictDialog } from "@/services/dialog";
+import { translateError } from "@/services/errors";
 import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
 
@@ -122,21 +123,35 @@ function jobPercent(item: any) {
   return Math.max(0, Math.min(100, Math.round(((Number(item?.written) || 0) * 100) / total)));
 }
 
-/** 进行中、暂停和已结束的任务都画出进度条，失败任务保留当时进度。 */
+/** 进行中和失败任务画出进度，已结束记录收成一行。 */
 function showBar(item: any) {
-  return item?.status !== "cancelled";
+  return item?.status === "running" || item?.status === "paused" || item?.status === "pending" || item?.status === "waiting" || item?.status === "conflict" || item?.status === "failed";
+}
+
+function isLive(item: any) {
+  return item?.status === "pending" || item?.status === "running" || item?.status === "paused" || item?.status === "waiting" || item?.status === "conflict";
+}
+
+function canRetry(item: any) {
+  return item?.status === "failed" || item?.status === "cancelled";
+}
+
+function canRemove(item: any) {
+  return item?.status === "done" || item?.status === "failed" || item?.status === "cancelled";
 }
 
 const banner = computed(() =>
   transfer.activeCount ? t("transfer.active", { count: String(transfer.activeCount) }) : t("transfer.idle"),
 );
 
+const hasLive = computed(() => transfer.jobs.some((item) => isLive(item)));
+
 async function run(action: () => Promise<any>) {
   try {
     await action();
     await transfer.load();
   } catch (err: any) {
-    win.showToast(err?.message || t("sftp.actionFailed"));
+    win.showToast(translateError(err?.message, t("sftp.actionFailed")));
   }
 }
 
@@ -165,7 +180,7 @@ async function resolveConflictJob(job: any) {
     const action = String(result?.action || "cancel");
     await sftpApi.ResolveTransferConflict(job.id, action, Boolean(result?.apply_all));
   } catch (err: any) {
-    win.showToast(err?.message || t("sftp.actionFailed"));
+    win.showToast(translateError(err?.message, t("sftp.actionFailed")));
     await sftpApi.ResolveTransferConflict(job.id, "cancel", false);
   } finally {
     resolvingConflict = "";
@@ -181,45 +196,48 @@ watch(
   },
 );
 
+/** Esc 关闭传输中心。 */
+function onKey(event: KeyboardEvent) {
+  if (!transfer.open || event.key !== "Escape") {
+    return;
+  }
+  event.preventDefault();
+  transfer.hide();
+}
+
 onMounted(() => {
   transfer.listen();
+  window.addEventListener("keydown", onKey);
+});
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKey);
 });
 </script>
 
 <template>
-  <!-- 传输中心：汇总所有连接的上传下载记录 -->
+  <!-- 传输中心：紧凑列表，支持取消、重试和删除 -->
   <div v-if="transfer.open" class="mask" @click="transfer.hide()">
     <section class="dialog" @click.stop>
       <header>
         <div class="title">
-          <span class="title-icon">
-            <UiIcon :icon="ArrowUpDown" :size="16" />
-          </span>
-          <div>
-            <strong>{{ t("transfer.title") }}</strong>
-            <p>{{ t("transfer.subtitle") }}</p>
-          </div>
+          <strong>{{ t("transfer.title") }}</strong>
+          <span>{{ banner }}</span>
         </div>
-        <button type="button" class="icon-btn" :title="t('sftp.cancel')" @click="transfer.hide()">
-          <UiIcon :icon="X" :size="16" />
-        </button>
-      </header>
-      <div class="banner">
-        <span>{{ banner }}</span>
-        <div class="banner-actions">
-          <UiButton :disabled="!transfer.jobs.length" @click="run(() => (transfer.paused ? sftpApi.ResumeAllTransfers() : sftpApi.PauseAllTransfers()))">
-            <UiIcon :icon="transfer.paused ? Play : Pause" :size="14" />
+        <div class="head-actions">
+          <button type="button" class="text-btn" :disabled="!transfer.jobs.length" @click="run(() => (transfer.paused ? sftpApi.ResumeAllTransfers() : sftpApi.PauseAllTransfers()))">
             {{ transfer.paused ? t("transfer.resumeAll") : t("transfer.pauseAll") }}
-          </UiButton>
-          <UiButton variant="danger" :disabled="!transfer.activeCount && !transfer.jobs.some((item) => item.status === 'pending')" @click="run(() => sftpApi.CancelAllTransfers())">
+          </button>
+          <button type="button" class="text-btn danger" :disabled="!hasLive" @click="run(() => sftpApi.CancelAllTransfers())">
             {{ t("transfer.cancelAll") }}
-          </UiButton>
+          </button>
+          <button type="button" class="icon-btn" :title="t('tab.close')" @click="transfer.hide()">
+            <UiIcon :icon="X" :size="16" />
+          </button>
         </div>
-      </div>
+      </header>
       <div class="tabs">
         <button v-for="item in tabs" :key="item.id" type="button" :class="{ active: tab === item.id }" @click="tab = item.id">
-          <span>{{ item.label }}</span>
-          <em>{{ countOf(item.id) }}</em>
+          {{ item.label }} {{ countOf(item.id) }}
         </button>
       </div>
       <div class="filters">
@@ -229,42 +247,44 @@ onMounted(() => {
           <UiIcon :icon="Search" :size="14" />
           <UiInput v-model="keyword" :placeholder="t('transfer.search')" />
         </label>
-        <button type="button" class="clear" @click="run(() => sftpApi.ClearTransferRecords())">
+        <button type="button" class="icon-btn" :title="t('transfer.clear')" @click="run(() => sftpApi.ClearTransferRecords())">
           <UiIcon :icon="Trash2" :size="14" />
-          {{ t("transfer.clear") }}
         </button>
       </div>
       <div class="body">
-      <div v-if="!shown.length" class="empty">{{ t("transfer.empty") }}</div>
-      <div v-else class="list">
-        <article v-for="item in shown" :key="item.id">
-          <div class="main">
-            <strong>{{ item.name }}</strong>
-            <span>{{ item.host_name }} · {{ directionText(item.direction) }} · {{ statusText(item) }}</span>
-            <div v-if="showBar(item)" class="progress">
-              <span class="bar" aria-hidden="true"><i :style="{ width: `${jobPercent(item)}%` }" /></span>
-              <em>{{ jobPercent(item) }}%</em>
+        <div v-if="!shown.length" class="empty">{{ t("transfer.empty") }}</div>
+        <div v-else class="list">
+          <article v-for="item in shown" :key="item.id">
+            <div class="main">
+              <div class="line">
+                <strong>{{ item.name }}</strong>
+                <em>{{ jobPercent(item) }}%</em>
+              </div>
+              <span>{{ item.host_name }} · {{ directionText(item.direction) }} · {{ statusText(item) }}</span>
+              <div v-if="showBar(item)" class="progress">
+                <span class="bar" aria-hidden="true"><i :style="{ width: `${jobPercent(item)}%` }" /></span>
+              </div>
+              <span v-if="item.error" class="error">{{ item.error }}</span>
             </div>
-            <span v-if="item.error" class="error">{{ item.error }}</span>
-          </div>
-          <div class="row-actions">
-            <UiButton v-if="item.status === 'running' || item.status === 'pending'" icon :title="t('transfer.pause')" @click="run(() => sftpApi.PauseTransfer(item.id))">
-              <UiIcon :icon="Pause" :size="14" />
-            </UiButton>
-            <UiButton v-if="item.status === 'paused' || item.status === 'waiting'" icon :title="t('transfer.resume')" @click="run(() => sftpApi.ResumeTransfer(item.id))">
-              <UiIcon :icon="Play" :size="14" />
-            </UiButton>
-            <UiButton
-              v-if="item.status === 'pending' || item.status === 'running' || item.status === 'paused' || item.status === 'waiting' || item.status === 'conflict'"
-              icon
-              :title="t('transfer.cancel')"
-              @click="run(() => sftpApi.CancelTransfer(item.id))"
-            >
-              <UiIcon :icon="X" :size="14" />
-            </UiButton>
-          </div>
-        </article>
-      </div>
+            <div class="row-actions">
+              <UiButton v-if="item.status === 'running' || item.status === 'pending'" icon :title="t('transfer.pause')" @click="run(() => sftpApi.PauseTransfer(item.id))">
+                <UiIcon :icon="Pause" :size="14" />
+              </UiButton>
+              <UiButton v-if="item.status === 'paused' || item.status === 'waiting'" icon :title="t('transfer.resume')" @click="run(() => sftpApi.ResumeTransfer(item.id))">
+                <UiIcon :icon="Play" :size="14" />
+              </UiButton>
+              <UiButton v-if="isLive(item)" icon :title="t('transfer.cancel')" @click="run(() => sftpApi.CancelTransfer(item.id))">
+                <UiIcon :icon="X" :size="14" />
+              </UiButton>
+              <UiButton v-if="canRetry(item)" icon :title="t('transfer.retry')" @click="run(() => sftpApi.RetryTransfer(item.id))">
+                <UiIcon :icon="RotateCcw" :size="14" />
+              </UiButton>
+              <UiButton v-if="canRemove(item)" icon :title="t('transfer.remove')" @click="run(() => sftpApi.RemoveTransfer(item.id))">
+                <UiIcon :icon="Trash2" :size="14" />
+              </UiButton>
+            </div>
+          </article>
+        </div>
       </div>
     </section>
   </div>
@@ -272,7 +292,7 @@ onMounted(() => {
 
 <style scoped lang="scss">
 .mask {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 50;
   display: grid;
@@ -280,175 +300,149 @@ onMounted(() => {
   background: rgba(28, 28, 30, 0.18);
 }
 .dialog {
-  width: min(880px, calc(100% - 48px));
-  height: min(620px, calc(100% - 48px));
+  width: min(560px, calc(100% - 48px));
+  max-height: min(520px, calc(100% - 48px));
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px 18px 16px;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--bg-elevated);
   box-shadow: var(--shadow);
+  font-size: 11px;
 }
 header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   min-width: 0;
-}
-.title-icon {
-  width: 32px;
-  height: 32px;
   display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--bg-muted);
-  color: var(--accent);
-  flex-shrink: 0;
+  gap: 2px;
 }
 .title strong {
-  display: block;
   color: var(--text);
-  font-size: 16px;
+  font-size: 13px;
   line-height: 1.2;
 }
-.title p {
-  margin: 2px 0 0;
+.title span {
   color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.3;
-}
-.icon-btn,
-.clear {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  white-space: nowrap;
-}
-.icon-btn {
-  width: 32px;
-  padding: 0;
-}
-.icon-btn:hover,
-.clear:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 44px;
-  padding: 6px 8px 6px 12px;
-  border-radius: 12px;
-  background: var(--bg-muted);
-  color: var(--text-muted);
-  font-size: 13px;
-}
-.banner-actions {
-  display: flex;
-  gap: 8px;
-}
-.banner-actions :deep(.ui-btn) {
-  min-height: 32px;
-  height: 32px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-.tabs {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--bg-muted);
-}
-.tabs button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  height: 32px;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  border-radius: 8px;
-  padding: 0 8px;
-  font-size: 13px;
-}
-.tabs button span {
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tabs button em {
-  font-style: normal;
-  color: inherit;
-  opacity: 0.72;
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.text-btn,
+.icon-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.icon-btn {
+  width: 28px;
+  padding: 0;
+}
+.text-btn.danger {
+  color: var(--danger);
+}
+.text-btn:hover:not(:disabled),
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.text-btn.danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+.text-btn:disabled {
+  opacity: 0.45;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tabs button {
+  height: 26px;
+  border: 0;
+  background: var(--bg-muted);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 11px;
 }
 .tabs button.active {
-  background: var(--bg-elevated);
-  color: var(--text);
-  box-shadow: var(--card-shadow);
+  background: var(--accent);
+  color: var(--accent-text);
 }
 .filters {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .filters :deep(.ui-select) {
-  width: 168px;
-  flex: 0 0 168px;
+  width: 112px;
+  flex: 0 0 112px;
 }
 .filters :deep(.ui-select-trigger) {
-  min-height: 32px;
-  height: 32px;
-  padding: 0 10px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 8px;
-  background: var(--bg-elevated);
+  background: var(--bg);
+  font-size: 11px;
+}
+.filters :deep(.ui-select-menu) {
+  font-size: 11px;
+}
+.filters :deep(.ui-select-menu li) {
+  padding: 6px 8px;
+}
+.filters :deep(.ui-select-menu li span) {
+  white-space: nowrap;
 }
 .search {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 28px;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-elevated);
+  background: var(--bg);
   color: var(--text-muted);
 }
 .search :deep(.ui-input) {
-  height: 30px;
+  height: 26px;
   border: 0;
   background: transparent;
   box-shadow: none;
   padding: 0;
+  font-size: 11px;
 }
 .body {
   flex: 1;
-  min-height: 0;
+  min-height: 160px;
   display: flex;
   flex-direction: column;
-  border-radius: 12px;
-  background: var(--bg);
   overflow: hidden;
 }
 .list {
@@ -457,22 +451,29 @@ header {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px;
+  gap: 4px;
 }
 .list article {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
   border-radius: 10px;
-  background: var(--bg-elevated);
+  background: var(--bg);
 }
 .main {
   min-width: 0;
   display: grid;
   gap: 2px;
+  flex: 1;
+}
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 .main strong,
 .main span {
@@ -480,26 +481,25 @@ header {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.main strong {
+  font-size: 12px;
+}
+.line em,
 .main span,
 .empty {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 11px;
+  font-style: normal;
 }
 .main .error {
   color: var(--danger);
 }
 .progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
-  overflow: visible;
-  white-space: normal;
 }
 .progress .bar {
-  flex: 1;
-  min-width: 72px;
-  height: 4px;
+  display: block;
+  height: 3px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--bg-muted);
@@ -510,22 +510,21 @@ header {
   border-radius: inherit;
   background: var(--accent);
 }
-.progress em {
-  flex: none;
-  font-style: normal;
-  color: var(--text-muted);
-  font-size: 12px;
-}
 .row-actions {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  flex: none;
+}
+.row-actions :deep(.ui-btn.icon) {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
 }
 .empty {
   flex: 1;
   display: grid;
   place-items: center;
   min-height: 0;
-  font-size: 14px;
-  color: var(--text-muted);
 }
 </style>

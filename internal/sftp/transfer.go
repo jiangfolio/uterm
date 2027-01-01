@@ -322,7 +322,7 @@ func (s *Service) importPath(src, dst string, job *transferJob) error {
 func (s *Service) ensureRemoteDir(item *remoteClient, dir string) error {
 	info, err := item.client.Stat(dir)
 	if err == nil {
-		if !info.IsDir() {
+		if !remoteIsDir(item.client, dir, info) {
 			return fmt.Errorf("目标类型冲突")
 		}
 		return nil
@@ -347,7 +347,7 @@ func (s *Service) uploadFile(localPath, remotePath string, item *remoteClient, j
 	if err != nil {
 		return fmt.Errorf("本地文件不存在")
 	}
-	if info.IsDir() || !info.Mode().IsRegular() {
+	if localIsDir(abs, info) || !info.Mode().IsRegular() {
 		return fmt.Errorf("只能传输普通文件")
 	}
 	if total <= 0 {
@@ -421,7 +421,7 @@ func (s *Service) uploadFile(localPath, remotePath string, item *remoteClient, j
 	if err := item.client.Chmod(tmp, info.Mode().Perm()); err != nil {
 		log.Printf("sftp upload chmod tmp=%s err=%v", tmp, err)
 	}
-	if dest, destErr := item.client.Stat(remotePath); destErr == nil && dest.IsDir() {
+	if dest, destErr := item.client.Lstat(remotePath); destErr == nil && remoteIsDir(item.client, remotePath, dest) {
 		return fmt.Errorf("目标类型冲突")
 	}
 	if err := replaceRemote(item.client, tmp, remotePath); err != nil {
@@ -438,12 +438,19 @@ func (s *Service) downloadFile(remotePath, localPath string, item *remoteClient,
 	// 2. 远端源哈希与传输重叠计算，不挡住开传
 	// 3. 并发读取写入本地临时文件，边下边算哈希
 	// 4. Sync 后核大小和哈希，通过后再替换目标
-	info, err := item.client.Stat(remotePath)
+	info, err := item.client.Lstat(remotePath)
 	if err != nil {
 		return fmt.Errorf("远端文件不存在")
 	}
-	if info.IsDir() || !info.Mode().IsRegular() {
+	if remoteIsDir(item.client, remotePath, info) || !remoteIsRegular(item.client, remotePath, info) {
 		return fmt.Errorf("只能传输普通文件")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		followed, followErr := item.client.Stat(remotePath)
+		if followErr != nil {
+			return fmt.Errorf("远端文件不存在")
+		}
+		info = followed
 	}
 	if total <= 0 {
 		total = info.Size()
@@ -453,7 +460,7 @@ func (s *Service) downloadFile(remotePath, localPath string, item *remoteClient,
 	if err != nil || abs == "" {
 		return fmt.Errorf("本地路径无效")
 	}
-	if dest, destErr := os.Stat(abs); destErr == nil && dest.IsDir() {
+	if dest, destErr := os.Lstat(abs); destErr == nil && localIsDir(abs, dest) {
 		return fmt.Errorf("目标类型冲突")
 	}
 	skip, err := s.resolveConflict(job, abs, false, item, true)
@@ -552,13 +559,13 @@ func (s *Service) importFile(localPath, destPath string, job *transferJob, base,
 	if err != nil {
 		return fmt.Errorf("本地文件不存在")
 	}
-	if info.IsDir() || !info.Mode().IsRegular() {
+	if localIsDir(abs, info) || !info.Mode().IsRegular() {
 		return fmt.Errorf("只能传输普通文件")
 	}
 	if total <= 0 {
 		total = info.Size()
 	}
-	if dest, destErr := os.Stat(dst); destErr == nil && dest.IsDir() {
+	if dest, destErr := os.Lstat(dst); destErr == nil && localIsDir(dst, dest) {
 		return fmt.Errorf("目标类型冲突")
 	}
 	skip, err := s.resolveConflict(job, dst, false, nil, true)

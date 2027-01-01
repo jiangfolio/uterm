@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onUnmounted, ref, watch } from "vue";
-import { BotMessageSquare, FolderOpen, ScrollText } from "@lucide/vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
+import { BotMessageSquare, FolderOpen, ScrollText, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
 import { getPref, setPref } from "@/services/prefs";
@@ -14,8 +14,8 @@ const props = defineProps({
 const emit = defineEmits(["toggle-sftp"]);
 const { t } = useI18n();
 const panel = ref("");
-const popupEl = ref<HTMLElement | null>(null);
-const popupWidth = ref(380);
+const dockEl = ref<HTMLElement | null>(null);
+const dockWidth = ref(380);
 const resizing = ref(false);
 let stopResize: (() => void) | null = null;
 const title = computed(() => {
@@ -27,25 +27,19 @@ const title = computed(() => {
   }
   return "";
 });
-const popupStyle = computed(() => {
-  if (panel.value === "agent") {
-    return { width: `${popupWidth.value}px` };
-  }
-  return { width: "320px" };
-});
 
-/** Agent 弹层默认宽度。 */
+/** 右侧停靠面板默认宽度。 */
 function defaultWidth() {
   return 380;
 }
 
-/** 把弹层宽度限制在窗口仍能露出终端的范围内。 */
+/** 把停靠面板宽度限制在窗口仍能露出终端的范围内。 */
 function clampWidth(width: number) {
   const max = Math.max(280, window.innerWidth - 96);
   return Math.min(max, Math.max(280, Math.round(width)));
 }
 
-/** 读取 Agent 弹层上次保存的宽度。 */
+/** 读取右侧停靠面板上次保存的宽度。 */
 function readWidth() {
   const raw = Number(getPref("uterm.rail.agent.width"));
   if (!Number.isFinite(raw) || raw <= 0) {
@@ -54,40 +48,41 @@ function readWidth() {
   return clampWidth(raw);
 }
 
-/** 把 Agent 弹层宽度写入本地。 */
+/** 把右侧停靠面板宽度写入本地。 */
 function saveWidth() {
-  void setPref("uterm.rail.agent.width", String(popupWidth.value));
+  void setPref("uterm.rail.agent.width", String(dockWidth.value));
 }
 
 watch(panel, (name) => {
-  if (name === "agent") {
-    popupWidth.value = readWidth();
+  if (name) {
+    dockWidth.value = readWidth();
   }
 });
 
-/** 切换右栏弹层；再点同一图标则关闭。 */
+onMounted(() => {
+  dockWidth.value = readWidth();
+});
+
+/** 切换右侧停靠面板；再点同一图标则关闭。 */
 function toggle(name: string) {
   panel.value = panel.value === name ? "" : name;
 }
 
-/** 关闭当前右栏弹层。 */
+/** 关闭当前右侧停靠面板。 */
 function closePanel() {
   panel.value = "";
 }
 
 async function openSftp() {
-  // 1. 关掉右栏内弹层，避免挡住终端底栏
-  // 2. 切换终端下方的 SFTP 分栏
-  closePanel();
   emit("toggle-sftp");
 }
 
-/** 开始拖动弹层左边缘改变宽度。 */
+/** 开始拖动停靠面板左边缘改变宽度。 */
 function startResize(event: PointerEvent) {
   // 1. 只响应左键，记录拖动态并捕获指针
-  // 2. 用弹层右边缘减去指针位置换算宽度
+  // 2. 用面板右边缘减去指针位置换算宽度
   // 3. 松开后写入本地，刷新后保持
-  if (event.button !== 0 || panel.value !== "agent") {
+  if (event.button !== 0 || !panel.value) {
     return;
   }
   event.preventDefault();
@@ -97,11 +92,11 @@ function startResize(event: PointerEvent) {
   const target = event.currentTarget as HTMLElement;
   target.setPointerCapture(event.pointerId);
   const onMove = (moveEvent: PointerEvent) => {
-    const box = popupEl.value?.getBoundingClientRect();
+    const box = dockEl.value?.getBoundingClientRect();
     if (!box) {
       return;
     }
-    popupWidth.value = clampWidth(box.right - moveEvent.clientX);
+    dockWidth.value = clampWidth(box.right - moveEvent.clientX);
   };
   const onUp = () => {
     resizing.value = false;
@@ -117,12 +112,12 @@ function startResize(event: PointerEvent) {
   target.addEventListener("pointercancel", onUp);
 }
 
-/** 双击左边缘恢复当前弹层默认宽度。 */
+/** 双击左边缘恢复停靠面板默认宽度。 */
 function resetWidth() {
-  if (panel.value !== "agent") {
+  if (!panel.value) {
     return;
   }
-  popupWidth.value = defaultWidth();
+  dockWidth.value = defaultWidth();
   saveWidth();
 }
 
@@ -133,16 +128,14 @@ onUnmounted(() => {
 
 <template>
   <div class="right-rail" :class="{ resizing }">
-    <div v-show="panel" class="mask" @click="closePanel" />
+    <!-- 脚本与 Agent 与 SFTP 一样占真实分栏，不再盖在终端上 -->
     <aside
       v-show="panel"
-      ref="popupEl"
-      class="popup"
-      :style="popupStyle"
+      ref="dockEl"
+      class="dock"
+      :style="{ width: `${dockWidth}px` }"
     >
-      <!-- 仅 Agent 面板支持左边缘拖动改宽度 -->
       <div
-        v-if="panel === 'agent'"
         class="resize"
         role="separator"
         aria-orientation="vertical"
@@ -152,9 +145,12 @@ onUnmounted(() => {
       />
       <header v-if="panel !== 'agent'">
         <strong>{{ title }}</strong>
+        <button class="close-btn" type="button" :title="t('tab.close')" @click="closePanel">
+          <UiIcon :icon="X" :size="14" />
+        </button>
       </header>
       <SnippetPanel v-if="panel === 'snippets'" />
-      <AgentPanel v-show="panel === 'agent'" />
+      <AgentPanel v-show="panel === 'agent'" @close="closePanel" />
     </aside>
     <aside class="rail">
       <button
@@ -199,32 +195,19 @@ onUnmounted(() => {
   cursor: col-resize;
   user-select: none;
 }
-.mask {
-  position: absolute;
-  top: 0;
-  right: $right-rail-width;
-  bottom: 0;
-  width: 100vw;
-  z-index: 18;
-}
-.popup {
-  position: absolute;
-  top: 0;
-  right: $right-rail-width;
-  bottom: 0;
-  width: 320px;
-  z-index: 19;
+.dock {
+  position: relative;
+  flex-shrink: 0;
+  height: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px;
   background: var(--bg-elevated);
-  border: 0;
-  border-left: 0;
-  border-radius: 0;
-  box-shadow: -8px 0 24px rgba(28, 28, 30, 0.06);
+  border-left: 1px solid var(--border);
 }
-.popup > :deep(.panel) {
+.dock > :deep(.panel) {
   flex: 1;
   min-height: 0;
   height: auto;
@@ -249,10 +232,31 @@ onUnmounted(() => {
 .right-rail.resizing .resize {
   background: var(--accent);
 }
-.popup header strong {
+.dock header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dock header strong {
   font-size: 13px;
 }
-.popup :deep(.panel) {
+.close-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.dock :deep(.panel) {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -268,7 +272,6 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   padding: 8px 0;
-  z-index: 20;
 }
 .rail-btn {
   width: 32px;

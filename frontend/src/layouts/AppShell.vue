@@ -62,6 +62,11 @@ function toggleSftpDock() {
   }
 }
 
+/** 关闭终端底栏的传输面板。 */
+function closeSftpDock() {
+  sftpDock.value = false;
+}
+
 /** 开始拖动终端与 SFTP 的上下分栏。 */
 function startDockSplit(event: PointerEvent) {
   // 1. 只响应左键，记录拖动态并捕获指针
@@ -140,12 +145,12 @@ function resetDockSplit() {
               @dblclick="resetDockSplit"
             />
             <div class="dock" :style="{ height: `${dockHeight}px` }">
-              <SftpView :host-id="dockHostId" />
+              <SftpView :host-id="dockHostId" closable @close="closeSftpDock" />
             </div>
           </template>
         </main>
       </div>
-      <!-- 右侧工具栏只在当前是终端标签时显示 -->
+      <!-- 右侧工具栏只在当前是终端标签时显示；脚本、Agent、SFTP 都走分栏而不是悬浮层 -->
       <RightRail v-if="isTerminal" :sftp-open="sftpDock" @toggle-sftp="toggleSftpDock" />
     </div>
     <div v-if="win.toast" class="toast">{{ win.toast }}</div>
@@ -210,6 +215,7 @@ function resetDockSplit() {
 }
 .dock {
   flex-shrink: 0;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: var(--bg);

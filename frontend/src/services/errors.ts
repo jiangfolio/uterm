@@ -32,6 +32,9 @@ const exactKeys: Record<string, string> = {
   目标类型冲突: "sftp.typeConflict",
   传输路径无效: "sftp.pathInvalid",
   传输已取消: "sftp.transferCancelled",
+  传输任务不存在: "transfer.missing",
+  只能重试失败或已取消的任务: "transfer.retryDenied",
+  传输尚未结束: "transfer.stillRunning",
   无法读取本地目录: "sftp.localReadFailed",
   无法读取远端目录: "sftp.remoteReadFailed",
   "SFTP 未连接": "sftp.notConnected",
@@ -41,6 +44,14 @@ const exactKeys: Record<string, string> = {
   无法读取本地文件: "sftp.localReadFailed",
   无法读取远端文件: "sftp.remoteReadFailed",
   无法保存本地文件: "sftp.localSaveFailed",
+  权限不足: "sftp.chmodFailed",
+  权限值无效: "sftp.chmodInvalid",
+  无法修改本地权限: "sftp.chmodFailed",
+  无法修改远端权限: "sftp.chmodFailed",
+  无法提升权限: "sftp.chmodElevateFailed",
+  需要sudo密码: "sftp.sudoPasswordRequired",
+  密码错误: "sftp.sudoPasswordWrong",
+  "当前用户不能使用 sudo": "sftp.sudoDenied",
 };
 
 /** 把后端中文错误转成当前界面语言；未知文案原样返回。 */

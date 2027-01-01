@@ -6,7 +6,7 @@ import { i18n } from "@/i18n";
 import { useAppDialogStore } from "@/stores/appDialog";
 import { getPref, setPref } from "@/services/prefs";
 
-const fallbackVersion = "0.1.3";
+const fallbackVersion = "0.1.4";
 const skipKey = "uterm.update.skipped";
 let checkTask: Promise<void> | null = null;
 

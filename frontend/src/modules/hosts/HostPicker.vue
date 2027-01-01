@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { Search } from "@lucide/vue";
+import { Search, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import OsLogo from "@/components/OsLogo.vue";
 import UiButton from "@/components/UiButton.vue";
@@ -74,6 +74,9 @@ onUnmounted(() => {
     <section class="dialog" @click.stop>
       <header>
         <strong>{{ picker.title || t("sftp.selectHost") }}</strong>
+        <button type="button" class="icon-close" :title="t('tab.close')" @click="picker.cancel()">
+          <UiIcon :icon="X" :size="16" />
+        </button>
       </header>
       <div class="search">
         <UiIcon :icon="Search" :size="15" />
@@ -113,12 +116,33 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 header strong {
   font-size: 15px;
+}
+.icon-close {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.icon-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 .search {
   height: 34px;
@@ -127,7 +151,7 @@ header strong {
   gap: 8px;
   padding: 0 12px;
   border-radius: 10px;
-  background: var(--bg-elevated);
+  background: var(--bg);
   color: var(--text-muted);
   box-shadow: var(--card-shadow);
 }
@@ -151,7 +175,7 @@ header strong {
   width: 100%;
   border: 0;
   border-radius: 12px;
-  background: var(--bg-elevated);
+  background: var(--bg);
   padding: 10px 12px;
   text-align: left;
   box-shadow: var(--card-shadow);
