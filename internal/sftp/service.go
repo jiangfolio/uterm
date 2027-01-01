@@ -56,20 +56,22 @@ type Service struct {
 	mu      sync.Mutex
 	clients map[string]*remoteClient
 
-	jobMu     sync.Mutex
-	jobs      []*transferJob
-	jobNotify chan struct{}
-	pausedAll bool
+	jobMu       sync.Mutex
+	jobs        []*transferJob
+	jobNotify   chan struct{}
+	pausedAll   bool
+	batchPolicy map[string]string
 }
 
 // NewService 创建 SFTP 服务。
 func NewService(st *store.Store, manager *session.Manager, term *terminal.Service) *Service {
 	svc := &Service{
-		store:     st,
-		manager:   manager,
-		terminal:  term,
-		clients:   map[string]*remoteClient{},
-		jobNotify: make(chan struct{}, 1),
+		store:       st,
+		manager:     manager,
+		terminal:    term,
+		clients:     map[string]*remoteClient{},
+		jobNotify:   make(chan struct{}, 1),
+		batchPolicy: map[string]string{},
 	}
 	go svc.loopTransfers()
 	return svc

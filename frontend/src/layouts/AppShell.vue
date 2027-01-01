@@ -16,6 +16,7 @@ import TransferCenter from "@/modules/sftp/TransferCenter.vue";
 import { useI18n } from "vue-i18n";
 import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
+import { getPref, setPref } from "@/services/prefs";
 
 const win = useWindowStore();
 const transfer = useTransferStore();
@@ -40,7 +41,7 @@ const showDock = computed(() => sftpDock.value && isTerminal.value);
 
 /** 读取终端底栏上次高度。 */
 function readDockHeight() {
-  const raw = Number(localStorage.getItem("uterm.term.sftp.height"));
+  const raw = Number(getPref("uterm.term.sftp.height"));
   if (!Number.isFinite(raw) || raw < 160) {
     return 280;
   }
@@ -83,7 +84,7 @@ function startDockSplit(event: PointerEvent) {
   };
   const onUp = () => {
     docking.value = false;
-    localStorage.setItem("uterm.term.sftp.height", String(dockHeight.value));
+    void setPref("uterm.term.sftp.height", String(dockHeight.value));
     target.removeEventListener("pointermove", onMove);
     target.removeEventListener("pointerup", onUp);
     target.removeEventListener("pointercancel", onUp);
@@ -98,7 +99,7 @@ function startDockSplit(event: PointerEvent) {
 /** 双击分隔条恢复默认底栏高度。 */
 function resetDockSplit() {
   dockHeight.value = clampDockHeight(280);
-  localStorage.setItem("uterm.term.sftp.height", String(dockHeight.value));
+  void setPref("uterm.term.sftp.height", String(dockHeight.value));
 }
 </script>
 

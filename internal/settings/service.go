@@ -2,6 +2,8 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"uterm/internal/store"
 
@@ -102,4 +104,62 @@ func (s *Service) Save(values Values) (Values, error) {
 		s.app.Event.Emit("settings:changed", values)
 	}
 	return values, nil
+}
+
+// 界面偏好键及对应值长度上限，禁止前端写入其它配置。
+var prefLimits = map[string]int{
+	"uterm.update.skipped":          64,
+	"uterm.agent.mode":              16,
+	"uterm.agent.agent_mode":        16,
+	"uterm.agent.chats":             8 << 20,
+	"uterm.sftp.split":              32,
+	"uterm.sftp.show_hidden":        8,
+	"uterm.sftp.show_hidden_local":  8,
+	"uterm.sftp.show_hidden_remote": 8,
+	"uterm.term.sftp.height":        16,
+	"uterm.rail.agent.width":        16,
+}
+
+// GetPref 读取一条界面偏好，不存在返回空字符串。
+func (s *Service) GetPref(key string) (string, error) {
+	// 1. 只允许白名单键，避免读到应用配置或 Agent 密钥
+	// 2. 从 SQLite 配置表取值
+	key = strings.TrimSpace(key)
+	if _, ok := prefLimits[key]; !ok {
+		return "", fmt.Errorf("不支持的偏好项")
+	}
+	return s.store.GetSetting(key)
+}
+
+// SetPref 把一条界面偏好写入 SQLite。
+func (s *Service) SetPref(key, value string) error {
+	// 1. 校验键在白名单内
+	// 2. 限制值长度，防止超大内容撑爆配置表
+	// 3. 按主键写入个人目录中的数据库
+	key = strings.TrimSpace(key)
+	limit, ok := prefLimits[key]
+	if !ok {
+		return fmt.Errorf("不支持的偏好项")
+	}
+	if len(value) > limit {
+		return fmt.Errorf("偏好内容过长")
+	}
+	return s.store.SetSetting(key, value)
+}
+
+// ListPrefs 返回全部界面偏好，供启动时一次加载。
+func (s *Service) ListPrefs() (map[string]string, error) {
+	// 1. 读出配置表全部键值
+	// 2. 只保留界面偏好白名单，其它配置不外泄
+	all, err := s.store.ListSettings()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for key := range prefLimits {
+		if value, ok := all[key]; ok {
+			out[key] = value
+		}
+	}
+	return out, nil
 }

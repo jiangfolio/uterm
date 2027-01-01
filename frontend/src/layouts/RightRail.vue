@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onUnmounted, ref, watch } from "vue";
 import { BotMessageSquare, FolderOpen, ScrollText } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
+import { getPref, setPref } from "@/services/prefs";
 
 const AgentPanel = defineAsyncComponent(() => import("@/modules/agent/AgentPanel.vue"));
 const SnippetPanel = defineAsyncComponent(() => import("@/modules/snippets/SnippetPanel.vue"));
@@ -46,7 +47,7 @@ function clampWidth(width: number) {
 
 /** 读取 Agent 弹层上次保存的宽度。 */
 function readWidth() {
-  const raw = Number(localStorage.getItem("uterm.rail.agent.width"));
+  const raw = Number(getPref("uterm.rail.agent.width"));
   if (!Number.isFinite(raw) || raw <= 0) {
     return defaultWidth();
   }
@@ -55,7 +56,7 @@ function readWidth() {
 
 /** 把 Agent 弹层宽度写入本地。 */
 function saveWidth() {
-  localStorage.setItem("uterm.rail.agent.width", String(popupWidth.value));
+  void setPref("uterm.rail.agent.width", String(popupWidth.value));
 }
 
 watch(panel, (name) => {

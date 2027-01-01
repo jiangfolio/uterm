@@ -53,3 +53,37 @@ func HomeDir() string {
 	}
 	return home
 }
+
+// ShareDir 返回应用在个人目录下的共享数据根路径，用于读取旧的 WebView 本地存储。
+func ShareDir() (string, error) {
+	// 1. 按系统选择用户数据根目录
+	// 2. 拼上 uterm 子目录
+	var root string
+	switch runtime.GOOS {
+	case "windows":
+		root = os.Getenv("LocalAppData")
+		if root == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", err
+			}
+			root = filepath.Join(home, "AppData", "Local")
+		}
+	case "darwin":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		root = filepath.Join(home, "Library", "Application Support")
+	default:
+		root = os.Getenv("XDG_DATA_HOME")
+		if root == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", err
+			}
+			root = filepath.Join(home, ".local", "share")
+		}
+	}
+	return filepath.Join(root, "uterm"), nil
+}

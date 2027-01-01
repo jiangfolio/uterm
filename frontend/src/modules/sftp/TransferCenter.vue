@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { ArrowUpDown, Pause, Play, Search, Trash2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
@@ -7,6 +7,7 @@ import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
 import UiSelect from "@/components/UiSelect.vue";
 import { sftpApi } from "@/services/api";
+import { conflictDialog } from "@/services/dialog";
 import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
 
@@ -17,6 +18,7 @@ const tab = ref("all");
 const hostId = ref("");
 const direction = ref("");
 const keyword = ref("");
+let resolvingConflict = "";
 
 const tabs = computed(() => [
   { id: "all", label: t("transfer.all") },
@@ -99,6 +101,9 @@ function statusText(item: any) {
   if (item.status === "running") {
     return t("transfer.running");
   }
+  if (item.status === "conflict") {
+    return t("transfer.conflict");
+  }
   if (item.status === "done") {
     return t("transfer.done");
   }
@@ -134,6 +139,47 @@ async function run(action: () => Promise<any>) {
     win.showToast(err?.message || t("sftp.actionFailed"));
   }
 }
+
+function directionText(direction: string) {
+  if (direction === "upload") {
+    return t("transfer.upload");
+  }
+  if (direction === "import") {
+    return t("transfer.import");
+  }
+  return t("transfer.download");
+}
+
+/** 传输任务进入冲突态时询问覆盖、跳过或取消。 */
+async function resolveConflictJob(job: any) {
+  // 1. 同一任务只弹一次，避免列表刷新重复打开
+  // 2. 把用户选择回传后端
+  // 3. 取消则结束该任务
+  if (!job?.id || resolvingConflict === job.id) {
+    return;
+  }
+  resolvingConflict = job.id;
+  try {
+    const name = String(job.conflict_path || job.name || "");
+    const result = await conflictDialog(t("sftp.conflictTitle"), t("sftp.conflictConfirm", { name }));
+    const action = String(result?.action || "cancel");
+    await sftpApi.ResolveTransferConflict(job.id, action, Boolean(result?.apply_all));
+  } catch (err: any) {
+    win.showToast(err?.message || t("sftp.actionFailed"));
+    await sftpApi.ResolveTransferConflict(job.id, "cancel", false);
+  } finally {
+    resolvingConflict = "";
+  }
+}
+
+watch(
+  () => transfer.conflictJob,
+  (job) => {
+    if (job) {
+      void resolveConflictJob(job);
+    }
+  },
+);
 
 onMounted(() => {
   transfer.listen();
@@ -194,7 +240,7 @@ onMounted(() => {
         <article v-for="item in shown" :key="item.id">
           <div class="main">
             <strong>{{ item.name }}</strong>
-            <span>{{ item.host_name }} · {{ item.direction === "upload" ? t("transfer.upload") : t("transfer.download") }} · {{ statusText(item) }}</span>
+            <span>{{ item.host_name }} · {{ directionText(item.direction) }} · {{ statusText(item) }}</span>
             <div v-if="showBar(item)" class="progress">
               <span class="bar" aria-hidden="true"><i :style="{ width: `${jobPercent(item)}%` }" /></span>
               <em>{{ jobPercent(item) }}%</em>
@@ -209,7 +255,7 @@ onMounted(() => {
               <UiIcon :icon="Play" :size="14" />
             </UiButton>
             <UiButton
-              v-if="item.status === 'pending' || item.status === 'running' || item.status === 'paused' || item.status === 'waiting'"
+              v-if="item.status === 'pending' || item.status === 'running' || item.status === 'paused' || item.status === 'waiting' || item.status === 'conflict'"
               icon
               :title="t('transfer.cancel')"
               @click="run(() => sftpApi.CancelTransfer(item.id))"

@@ -39,4 +39,7 @@ export interface TransferJob {
     "phase": string;
     "error": string;
     "created_at": number;
+    "is_dir": boolean;
+    "conflict_path": string;
+    "batch_id": string;
 }

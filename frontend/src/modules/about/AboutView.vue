@@ -7,26 +7,37 @@ import sponsorQr from "@/assets/sponsor-wechat.png";
 import appIcon from "@/assets/uterm-icon.svg";
 import { hidePanelWindow, onPanelShow, revealCurrentWindow } from "@/services/panel";
 import { useSettingsStore } from "@/stores/settings";
+import { useUpdateStore } from "@/stores/update";
 import { useWindowStore } from "@/stores/window";
 
+const fallbackVersion = "0.1.3";
 const settings = useSettingsStore();
 const win = useWindowStore();
+const update = useUpdateStore();
 const { t } = useI18n();
 const panelWindow = new URLSearchParams(window.location.search).get("panel") === "about";
 let offShow: (() => void) | null = null;
 
+/** 刷新本地版本，并再次向 GitHub 检查最新正式版。 */
+async function refreshUpdate() {
+  await update.loadVersion();
+  await update.check();
+  await update.promptIfNeeded();
+}
+
 onMounted(async () => {
   if (panelWindow) {
-    await Promise.all([settings.load(), win.bootstrapPanel()]);
+    await Promise.all([settings.load(), win.bootstrapPanel(), refreshUpdate()]);
     await revealCurrentWindow();
     offShow = onPanelShow((name) => {
       if (!name || name === "about") {
         void settings.load();
+        void refreshUpdate();
       }
     });
     return;
   }
-  await settings.load();
+  await Promise.all([settings.load(), refreshUpdate()]);
 });
 
 onUnmounted(() => {
@@ -65,7 +76,27 @@ async function close() {
       </button>
       <strong>{{ t("app.name") }}</strong>
       <p>{{ t("about.desc") }}</p>
-      <p class="ver">{{ t("about.version", { version: "0.1.2" }) }}</p>
+      <p class="ver">
+        <span>{{ t("about.version", { version: update.currentVersion || fallbackVersion }) }}</span>
+        <button
+          v-if="update.hasUpdate"
+          type="button"
+          class="new-tag"
+          :title="t('about.updateAvailable', { version: update.latestVersion })"
+          @click="update.openRelease()"
+        >
+          NEW
+        </button>
+        <button
+          v-if="update.hasUpdate"
+          type="button"
+          class="latest"
+          :title="t('about.updateAvailable', { version: update.latestVersion })"
+          @click="update.openRelease()"
+        >
+          {{ update.latestVersion }}
+        </button>
+      </p>
       <p class="repos">
         <button v-for="item in repoLinks" :key="item.url" type="button" class="link" @click="openRepo(item.url)">
           {{ item.label }}
@@ -132,7 +163,30 @@ async function close() {
   color: var(--text-muted);
 }
 .ver {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
+}
+.new-tag {
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.latest {
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  padding: 0;
+  font-size: 12px;
+  cursor: pointer;
 }
 .sponsor {
   width: 100%;

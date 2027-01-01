@@ -15,6 +15,7 @@ import { useHostsStore } from "@/stores/hosts";
 import { useSettingsStore } from "@/stores/settings";
 import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
+import { getPref, loadPrefs, setPref } from "@/services/prefs";
 import type { FileEntry } from "@/types/models";
 
 const props = defineProps({
@@ -46,12 +47,17 @@ const remoteConnecting = ref(false);
 const clientId = ref("");
 const selectedHost = ref("");
 const menu = ref<any>(null);
+const selectedLocal = ref<string[]>([]);
+const selectedRemote = ref<string[]>([]);
+const localAnchor = ref("");
+const remoteAnchor = ref("");
 const splitEl = ref<HTMLElement | null>(null);
 const splitRatio = ref(readSplitRatio());
 const splitting = ref(false);
 let stopSplit: (() => void) | null = null;
 let offConnect: (() => void) | null = null;
 let offShow: (() => void) | null = null;
+let offDrop: (() => void) | null = null;
 let connectSeq = 0;
 let localSeq = 0;
 let remoteSeq = 0;
@@ -59,7 +65,7 @@ let doneTransfers = 0;
 
 /** 读取上次保存的左右分栏比例。 */
 function readSplitRatio() {
-  const raw = Number(localStorage.getItem("uterm.sftp.split"));
+  const raw = Number(getPref("uterm.sftp.split"));
   if (!Number.isFinite(raw)) {
     return 0.5;
   }
@@ -68,11 +74,11 @@ function readSplitRatio() {
 
 /** 读取某一侧隐藏文件开关；没有独立记录时回落到旧的统一开关。 */
 function readHiddenPref(side: "local" | "remote") {
-  const specific = localStorage.getItem(`uterm.sftp.show_hidden_${side}`);
-  if (specific !== null) {
+  const specific = getPref(`uterm.sftp.show_hidden_${side}`);
+  if (specific !== "") {
     return specific === "1";
   }
-  return localStorage.getItem("uterm.sftp.show_hidden") === "1";
+  return getPref("uterm.sftp.show_hidden") === "1";
 }
 
 /** 开始拖动分栏。 */
@@ -98,7 +104,7 @@ function startSplit(event: PointerEvent) {
   };
   const onUp = () => {
     splitting.value = false;
-    localStorage.setItem("uterm.sftp.split", String(splitRatio.value));
+    void setPref("uterm.sftp.split", String(splitRatio.value));
     target.removeEventListener("pointermove", onMove);
     target.removeEventListener("pointerup", onUp);
     target.removeEventListener("pointercancel", onUp);
@@ -113,7 +119,7 @@ function startSplit(event: PointerEvent) {
 /** 双击分隔条恢复对半分栏。 */
 function resetSplit() {
   splitRatio.value = 0.5;
-  localStorage.setItem("uterm.sftp.split", "0.5");
+  void setPref("uterm.sftp.split", "0.5");
 }
 
 const localShown = () =>
@@ -380,7 +386,7 @@ async function toggleLocalHidden() {
   // 1. 翻转本地开关并单独持久化
   // 2. 只重载本地目录，不影响远端
   showLocalHidden.value = !showLocalHidden.value;
-  localStorage.setItem("uterm.sftp.show_hidden_local", showLocalHidden.value ? "1" : "0");
+  void setPref("uterm.sftp.show_hidden_local", showLocalHidden.value ? "1" : "0");
   await loadLocal();
 }
 
@@ -389,14 +395,111 @@ async function toggleRemoteHidden() {
   // 1. 翻转远端开关并单独持久化
   // 2. 已连接时只重载远端目录
   showRemoteHidden.value = !showRemoteHidden.value;
-  localStorage.setItem("uterm.sftp.show_hidden_remote", showRemoteHidden.value ? "1" : "0");
+  void setPref("uterm.sftp.show_hidden_remote", showRemoteHidden.value ? "1" : "0");
   if (clientId.value) {
     await loadRemote();
   }
 }
 
+function selectedPaths(remote: boolean) {
+  return remote ? selectedRemote.value : selectedLocal.value;
+}
+
+function isSelected(path: string, remote: boolean) {
+  return selectedPaths(remote).includes(path);
+}
+
+/** 单击选中，Ctrl/Cmd 切换，Shift 连选。 */
+function selectEntry(event: MouseEvent, entry: FileEntry, remote: boolean) {
+  // 1. 取出当前栏可见列表和已选集合
+  // 2. Shift 从锚点连选，Ctrl/Cmd 切换单项，否则只选当前行
+  // 3. 记下锚点供下次连选
+  const shown = remote ? remoteShown() : localShown();
+  const current = selectedPaths(remote);
+  const anchor = remote ? remoteAnchor.value : localAnchor.value;
+  let next = [entry.path];
+  if (event.shiftKey && anchor) {
+    const from = shown.findIndex((item) => item.path === anchor);
+    const to = shown.findIndex((item) => item.path === entry.path);
+    if (from >= 0 && to >= 0) {
+      const start = Math.min(from, to);
+      const end = Math.max(from, to);
+      next = shown.slice(start, end + 1).map((item) => item.path);
+    }
+  } else if (event.ctrlKey || event.metaKey) {
+    next = current.includes(entry.path) ? current.filter((path) => path !== entry.path) : [...current, entry.path];
+  }
+  if (remote) {
+    selectedRemote.value = next;
+    remoteAnchor.value = entry.path;
+  } else {
+    selectedLocal.value = next;
+    localAnchor.value = entry.path;
+  }
+}
+
+function transferTargets(entry: FileEntry, remote: boolean) {
+  const selected = selectedPaths(remote);
+  if (selected.includes(entry.path) && selected.length) {
+    return selected;
+  }
+  return [entry.path];
+}
+
 function openMenu(event: MouseEvent, entry: FileEntry | null, remote: boolean) {
+  if (entry && !isSelected(entry.path, remote)) {
+    if (remote) {
+      selectedRemote.value = [entry.path];
+      remoteAnchor.value = entry.path;
+    } else {
+      selectedLocal.value = [entry.path];
+      localAnchor.value = entry.path;
+    }
+  }
   menu.value = { x: event.clientX, y: event.clientY, entry, remote };
+}
+
+/** 处理系统拖入：远端栏上传，本地栏导入到当前目录。 */
+async function onFilesDropped(ev: any) {
+  // 1. 解析拖入路径和落点栏
+  // 2. 远端未连接时拒绝上传
+  // 3. 按落点批量入队
+  const data = eventData(ev) || {};
+  const files = Array.isArray(data.files) ? data.files.map((item: any) => String(item || "")).filter(Boolean) : [];
+  const target = String(data.target || "");
+  if (!files.length) {
+    return;
+  }
+  try {
+    if (target === "sftp-remote") {
+      if (!clientId.value) {
+        win.showToast(t("sftp.dropNeedHost"));
+        return;
+      }
+      await sftpApi.EnqueueUploads(clientId.value, files, remotePath.value);
+      win.showToast(t("transfer.queued"));
+      return;
+    }
+    if (target === "sftp-local" || !target) {
+      await sftpApi.EnqueueImports(files, localPath.value);
+      win.showToast(t("transfer.queued"));
+    }
+  } catch (err: any) {
+    win.showToast(translateError(err?.message || "", t("sftp.actionFailed")));
+  }
+}
+
+function onPaneKey(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "a") {
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+    return;
+  }
+  event.preventDefault();
+  selectedLocal.value = localShown().map((item) => item.path);
+  selectedRemote.value = remoteShown().map((item) => item.path);
 }
 
 const menuItems = () => {
@@ -454,10 +557,10 @@ async function onMenu(action: string) {
       await navigator.clipboard.writeText(entry.path);
       win.showToast(t("sftp.copied"));
     } else if (action === "upload" && !remote && clientId.value) {
-      await sftpApi.EnqueueUpload(clientId.value, entry.path, joinPath(remotePath.value, entry.name, true));
+      await sftpApi.EnqueueUploads(clientId.value, transferTargets(entry, false), remotePath.value);
       win.showToast(t("transfer.queued"));
     } else if (action === "download" && remote) {
-      await sftpApi.EnqueueDownload(clientId.value, entry.path, joinPath(localPath.value, entry.name, false));
+      await sftpApi.EnqueueDownloads(clientId.value, transferTargets(entry, true), localPath.value);
       win.showToast(t("transfer.queued"));
     }
   } catch (err: any) {
@@ -484,11 +587,19 @@ onMounted(async () => {
   const params = new URLSearchParams(window.location.search);
   const isPanel = params.get("panel") === "sftp";
   if (isPanel) {
+    await loadPrefs(true);
     await Promise.all([settings.load(), win.bootstrapPanel(), hosts.load()]);
+    splitRatio.value = readSplitRatio();
+    showLocalHidden.value = readHiddenPref("local");
+    showRemoteHidden.value = readHiddenPref("remote");
   } else {
     await hosts.load();
   }
   transfer.listen();
+  offDrop = Events.On("files-dropped", (ev: any) => {
+    void onFilesDropped(ev);
+  });
+  window.addEventListener("keydown", onPaneKey);
   await loadLocal();
   const hostId = String(props.hostId || (isPanel ? params.get("host_id") || "" : ""));
   if (!isPanel) {
@@ -533,6 +644,8 @@ onUnmounted(() => {
   offTransfer();
   offConnect?.();
   offShow?.();
+  offDrop?.();
+  window.removeEventListener("keydown", onPaneKey);
   stopSplit?.();
   connectSeq += 1;
   if (clientId.value) {
@@ -548,7 +661,7 @@ onUnmounted(() => {
     :class="{ splitting }"
     :style="{ gridTemplateColumns: `${splitRatio}fr 1px ${1 - splitRatio}fr` }"
   >
-    <section class="pane">
+    <section id="sftp-local" class="pane" data-file-drop-target="sftp-local">
       <header>
         <strong>{{ t("sftp.local") }}</strong>
         <UiInput v-model="localFilter" :placeholder="t('sftp.filter')" />
@@ -583,7 +696,7 @@ onUnmounted(() => {
       </div>
       <div class="body">
         <div v-if="localError && !localLoading" class="list-error">{{ localError }}</div>
-        <div v-else class="list" :class="{ dim: localLoading && localFiles.length }" @contextmenu.prevent="openMenu($event, null, false)">
+        <div v-else class="list" :class="{ dim: localLoading && localFiles.length }" data-file-drop-target="sftp-local" @contextmenu.prevent="openMenu($event, null, false)">
           <table>
             <colgroup>
               <col class="col-name" />
@@ -598,6 +711,8 @@ onUnmounted(() => {
               <tr
                 v-for="item in localShown()"
                 :key="item.path"
+                :class="{ selected: isSelected(item.path, false) }"
+                @click="selectEntry($event, item, false)"
                 @dblclick="openEntry(item, false)"
                 @contextmenu.prevent.stop="openMenu($event, item, false)"
               >
@@ -635,7 +750,7 @@ onUnmounted(() => {
       @pointerdown="startSplit"
       @dblclick="resetSplit"
     />
-    <section class="pane remote">
+    <section id="sftp-remote" class="pane remote" data-file-drop-target="sftp-remote">
       <header>
         <strong>{{ t("sftp.remote") }}</strong>
         <UiInput v-model="remoteFilter" :placeholder="t('sftp.filter')" />
@@ -681,7 +796,7 @@ onUnmounted(() => {
         </div>
         <div class="body">
           <div v-if="remoteError && !remoteLoading && !remoteConnecting" class="list-error">{{ remoteError }}</div>
-          <div v-else class="list" :class="{ dim: (remoteLoading || remoteConnecting) && remoteFiles.length }" @contextmenu.prevent="openMenu($event, null, true)">
+          <div v-else class="list" :class="{ dim: (remoteLoading || remoteConnecting) && remoteFiles.length }" data-file-drop-target="sftp-remote" @contextmenu.prevent="openMenu($event, null, true)">
             <table>
               <colgroup>
                 <col class="col-name" />
@@ -696,6 +811,8 @@ onUnmounted(() => {
                 <tr
                   v-for="item in remoteShown()"
                   :key="item.path"
+                  :class="{ selected: isSelected(item.path, true) }"
+                  @click="selectEntry($event, item, true)"
                   @dblclick="openEntry(item, true)"
                   @contextmenu.prevent.stop="openMenu($event, item, true)"
                 >
@@ -823,6 +940,11 @@ header :deep(.ui-input) {
 .list.dim {
   opacity: 0.45;
 }
+.pane.file-drop-target-active,
+.list.file-drop-target-active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .list-loading {
   position: absolute;
   inset: 0;
@@ -926,6 +1048,9 @@ th, td {
 }
 tbody tr:hover {
   background: var(--bg-hover);
+}
+tbody tr.selected {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
 }
 td.name {
   min-width: 0;

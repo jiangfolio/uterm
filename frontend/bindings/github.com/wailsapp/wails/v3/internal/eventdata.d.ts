@@ -28,6 +28,7 @@ declare module "@wailsio/runtime" {
             "agent:event": agent$0.Event;
             "dialog:refresh": string;
             "dialog:result": window$0.DialogResult;
+            "files-dropped": { [_ in string]?: any } | null;
             "hostkey:prompt": session$0.HostKeyPrompt;
             "hosts:changed": boolean;
             "panel:show": string;

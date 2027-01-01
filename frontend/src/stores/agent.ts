@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { getPref, setPref } from "@/services/prefs";
 
 const storageKey = "uterm.agent.chats";
 const maxChats = 40;
@@ -25,7 +26,7 @@ function emptyChat(welcome: string, modelId = "") {
 
 function readStored() {
   try {
-    const raw = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    const raw = JSON.parse(getPref(storageKey) || "[]");
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
@@ -56,6 +57,9 @@ export const useAgentStore = defineStore("agent", {
     persist() {
       window.clearTimeout(persistTimer);
       persistTimer = 0;
+      if (!this.ready) {
+        return;
+      }
       const payload = this.chats.slice(0, maxChats).map((chat) => ({
         id: chat.id,
         title: chat.title,
@@ -65,7 +69,7 @@ export const useAgentStore = defineStore("agent", {
           .filter((item: any) => item.id !== "welcome" && (item.role === "user" || item.role === "assistant" || item.role === "command" || item.role === "plan"))
           .slice(-maxMessages),
       }));
-      localStorage.setItem(storageKey, JSON.stringify(payload));
+      void setPref(storageKey, JSON.stringify(payload));
     },
     /** 首次进入时恢复本地历史，没有记录则开一个空对话。 */
     ensure(welcome: string) {

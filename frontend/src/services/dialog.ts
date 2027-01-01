@@ -79,8 +79,18 @@ export async function promptDialog(title: string, value = "") {
 }
 
 /** 确认弹窗。盖在当前窗口上，不再另开系统窗口。 */
-export async function confirmDialog(title: string, message: string, danger = false) {
-  return useAppDialogStore().confirm(title, message, danger);
+export async function confirmDialog(title: string, message: string, danger = false, labels: any = null) {
+  return useAppDialogStore().confirm(title, message, danger, labels);
+}
+
+/** 同名冲突弹窗：覆盖 / 跳过 / 取消。 */
+export async function conflictDialog(title: string, message: string) {
+  return useAppDialogStore().conflict(title, message);
+}
+
+/** 更新提示：跳过这个版本 / 前往更新。 */
+export async function updateDialog(title: string, message: string, labels: any = null) {
+  return useAppDialogStore().updatePrompt(title, message, labels);
 }
 
 /** 打开 SFTP 在线编辑窗口。 */

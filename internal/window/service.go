@@ -198,7 +198,31 @@ func (s *Service) windowOptions(name, url string) application.WebviewWindowOptio
 		URL:              url,
 		BackgroundColour: application.NewRGB(18, 20, 24),
 		Hidden:           true,
+		EnableFileDrop:   true,
 	}
+}
+
+// bindFileDrop 把系统拖入的文件路径转给前端 SFTP 面板。
+func (s *Service) bindFileDrop(win *application.WebviewWindow) {
+	if win == nil || s.app == nil {
+		return
+	}
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		if event == nil || event.Context() == nil {
+			return
+		}
+		target := ""
+		if details := event.Context().DropTargetDetails(); details != nil {
+			target = details.ElementID
+			if target == "" && details.Attributes != nil {
+				target = details.Attributes["data-file-drop-target"]
+			}
+		}
+		s.app.Event.Emit("files-dropped", map[string]any{
+			"files":  event.Context().DroppedFiles(),
+			"target": target,
+		})
+	})
 }
 
 // OpenMain 创建主窗口。
@@ -207,6 +231,7 @@ func (s *Service) windowOptions(name, url string) application.WebviewWindowOptio
 func (s *Service) OpenMain() *application.WebviewWindow {
 	s.EnsureMain()
 	win := s.app.Window.NewWithOptions(s.windowOptions("main", "/"))
+	s.bindFileDrop(win)
 	s.bindClose(win, "main")
 	s.watchReady("main")
 	return win
@@ -232,6 +257,7 @@ func (s *Service) OpenWindow(tabs []Tab, activeTabID string) (string, error) {
 		}
 	}
 	win := s.app.Window.NewWithOptions(s.windowOptions(id, "/?window_id="+id))
+	s.bindFileDrop(win)
 	s.bindClose(win, id)
 	s.watchReady(id)
 	return id, nil

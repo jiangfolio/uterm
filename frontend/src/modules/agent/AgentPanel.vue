@@ -11,6 +11,7 @@ import { agentApi } from "@/services/api";
 import { writeClipboard } from "@/services/clipboard";
 import { openSettingsWindow } from "@/services/dialog";
 import { useAgentStore } from "@/stores/agent";
+import { getPref, setPref } from "@/services/prefs";
 import { useHostsStore } from "@/stores/hosts";
 import { useWindowStore } from "@/stores/window";
 import "highlight.js/styles/github.css";
@@ -46,6 +47,8 @@ const assistantId = ref("");
 const pendingEvents: any[] = [];
 const runPhase = ref("");
 let eventChain = Promise.resolve();
+const stickToBottom = ref(true);
+let programmaticScroll = false;
 
 const messages = computed(() => agent.messages);
 const canSend = computed(() => Boolean(draft.value.trim()) && !busy.value && configured.value && !pendingConfirm.value && !pendingPlan.value);
@@ -139,14 +142,54 @@ function eventData(ev: any) {
   return data;
 }
 
-/** 把对话滚到最新一条。 */
-async function scrollBottom() {
+/** 判断列表是否停在底部附近，用来决定生成时是否继续跟随。 */
+function listNearBottom(el: HTMLElement) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+}
+
+/** 用户滚离底部后暂停跟随，回到底部再恢复。 */
+function onListScroll() {
+  const el = listEl.value;
+  if (!el || programmaticScroll) {
+    return;
+  }
+  stickToBottom.value = listNearBottom(el);
+}
+
+/** 滚轮上滑视为用户主动离开底部，避免生成过程把视图拖回去。 */
+function onListWheel(event: WheelEvent) {
+  const el = listEl.value;
+  if (!el) {
+    return;
+  }
+  if (event.deltaY < 0) {
+    stickToBottom.value = false;
+    return;
+  }
+  if (listNearBottom(el)) {
+    stickToBottom.value = true;
+  }
+}
+
+/** 把对话滚到最新一条；用户已离开底部时不抢滚动。 */
+async function scrollBottom(force = false) {
+  // 1. 等本轮 DOM 更新后再读高度
+  // 2. 发送、打开历史等强制贴底；流式输出仅在用户仍停在底部时跟随
+  // 3. 标记程序滚动，避免这次改写被当成用户拖动
   await nextTick();
   const el = listEl.value;
   if (!el) {
     return;
   }
+  if (!force && !stickToBottom.value) {
+    return;
+  }
+  programmaticScroll = true;
   el.scrollTop = el.scrollHeight;
+  stickToBottom.value = true;
+  requestAnimationFrame(() => {
+    programmaticScroll = false;
+  });
 }
 
 function historyPayload() {
@@ -611,7 +654,8 @@ async function send(text = draft.value) {
   pendingPlan.value = null;
   pendingEvents.length = 0;
   agent.touch();
-  await scrollBottom();
+  stickToBottom.value = true;
+  await scrollBottom(true);
   try {
     chatId.value = await agentApi.ChatStream({
       session_id: boundSession,
@@ -634,7 +678,7 @@ async function send(text = draft.value) {
     pendingPlan.value = null;
     messages.value.push({ id: `e-${Date.now()}`, role: "assistant", text: errorText(err) });
     agent.touch();
-    await scrollBottom();
+    await scrollBottom(true);
   }
 }
 
@@ -673,7 +717,8 @@ function openHistoryChat(id: string) {
   agent.openChat(id, t("agent.welcome"));
   historyOpen.value = false;
   syncChatModel();
-  void scrollBottom();
+  stickToBottom.value = true;
+  void scrollBottom(true);
 }
 
 function formatTime(value: number) {
@@ -701,19 +746,19 @@ function onWindowFocus() {
 
 /** 读取上次选择的风险模式。 */
 function readMode() {
-  const raw = String(localStorage.getItem("uterm.agent.mode") || "qa");
+  const raw = String(getPref("uterm.agent.mode") || "qa");
   return raw === "low" || raw === "medium" || raw === "high" ? raw : "qa";
 }
 
 /** 读取上次选择的 Plan 或 Agent 模式。 */
 function readAgentMode() {
-  return String(localStorage.getItem("uterm.agent.agent_mode") || "") === "plan" ? "plan" : "agent";
+  return String(getPref("uterm.agent.agent_mode") || "") === "plan" ? "plan" : "agent";
 }
 
 /** 切换 Plan 或 Agent。 */
 function setAgentMode(next: string) {
   agentMode.value = next === "plan" ? "plan" : "agent";
-  localStorage.setItem("uterm.agent.agent_mode", agentMode.value);
+  void setPref("uterm.agent.agent_mode", agentMode.value);
   agentOpen.value = false;
 }
 
@@ -747,7 +792,7 @@ async function resolvePlan(accept: boolean) {
 /** 切换问答或代理风险模式。 */
 function setMode(next: string) {
   mode.value = next === "low" || next === "medium" || next === "high" ? next : "qa";
-  localStorage.setItem("uterm.agent.mode", mode.value);
+  void setPref("uterm.agent.mode", mode.value);
   modeOpen.value = false;
 }
 
@@ -839,7 +884,7 @@ onUnmounted(() => {
         </button>
       </article>
     </div>
-    <div v-else ref="listEl" class="list">
+    <div v-else ref="listEl" class="list" @scroll="onListScroll" @wheel.passive="onListWheel">
       <div v-if="!hasUserMessage" class="welcome">
         <div class="welcome-icon">
           <UiIcon :icon="Bot" :size="28" />
@@ -1144,8 +1189,10 @@ onUnmounted(() => {
   background: var(--bg-elevated);
   color: var(--text);
   border-radius: 12px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
   box-shadow: var(--card-shadow);
 }
 .suggest:hover {
@@ -1380,6 +1427,8 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
   display: flex;
   flex-direction: column;
   gap: 14px;

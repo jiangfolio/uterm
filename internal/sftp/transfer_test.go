@@ -63,6 +63,85 @@ func TestRemoteTempPath(t *testing.T) {
 	}
 }
 
+func TestSafeRelAndJoin(t *testing.T) {
+	if safeRel("../etc/passwd") || safeRel("/abs") || !safeRel("a/b") {
+		t.Fatal("safeRel rejected or accepted the wrong path")
+	}
+	root := t.TempDir()
+	got, err := joinLocalUnder(root, "a/b.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(got) != "b.txt" {
+		t.Fatalf("join = %s", got)
+	}
+	if _, err := joinLocalUnder(root, "../outside"); err == nil {
+		t.Fatal("expected escape path to fail")
+	}
+	remote, err := joinRemoteUnder("/home/a", "dir/file")
+	if err != nil || remote != "/home/a/dir/file" {
+		t.Fatalf("remote = %s err=%v", remote, err)
+	}
+}
+
+func TestScanLocalTree(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "a.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entries, total, isDir, err := scanLocalTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isDir || total != 2 {
+		t.Fatalf("dir=%v total=%d", isDir, total)
+	}
+	var files, dirs int
+	for _, entry := range entries {
+		if entry.isDir {
+			dirs++
+			continue
+		}
+		files++
+	}
+	if files != 1 || dirs < 2 {
+		t.Fatalf("files=%d dirs=%d entries=%d", files, dirs, len(entries))
+	}
+}
+
+func TestImportFolder(t *testing.T) {
+	srcRoot := t.TempDir()
+	dstRoot := t.TempDir()
+	src := filepath.Join(srcRoot, "pack")
+	if err := os.MkdirAll(filepath.Join(src, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "sub", "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(nil, nil, nil)
+	jobs, err := svc.EnqueueImports([]string{src}, dstRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d", len(jobs))
+	}
+	if err := svc.waitJob(jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dstRoot, "pack", "sub", "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hello" {
+		t.Fatalf("content = %s", got)
+	}
+}
+
 func TestParseSHA256AndQuote(t *testing.T) {
 	sum := parseSHA256("2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae  file")
 	if len(sum) != 32 {

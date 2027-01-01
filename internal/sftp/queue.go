@@ -3,6 +3,7 @@ package sftp
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -15,20 +16,23 @@ const maxTransferJobs = 200
 
 // TransferJob 一条上传或下载任务，供传输中心展示。
 type TransferJob struct {
-	ID        string `json:"id"`
-	ClientID  string `json:"client_id"`
-	HostID    string `json:"host_id"`
-	HostName  string `json:"host_name"`
-	Direction string `json:"direction"`
-	Name      string `json:"name"`
-	Src       string `json:"src"`
-	Dst       string `json:"dst"`
-	Status    string `json:"status"`
-	Written   int64  `json:"written"`
-	Total     int64  `json:"total"`
-	Phase     string `json:"phase"`
-	Error     string `json:"error"`
-	CreatedAt int64  `json:"created_at"`
+	ID           string `json:"id"`
+	ClientID     string `json:"client_id"`
+	HostID       string `json:"host_id"`
+	HostName     string `json:"host_name"`
+	Direction    string `json:"direction"`
+	Name         string `json:"name"`
+	Src          string `json:"src"`
+	Dst          string `json:"dst"`
+	Status       string `json:"status"`
+	Written      int64  `json:"written"`
+	Total        int64  `json:"total"`
+	Phase        string `json:"phase"`
+	Error        string `json:"error"`
+	CreatedAt    int64  `json:"created_at"`
+	IsDir        bool   `json:"is_dir"`
+	ConflictPath string `json:"conflict_path"`
+	BatchID      string `json:"batch_id"`
 }
 
 type transferControl struct {
@@ -38,9 +42,11 @@ type transferControl struct {
 
 type transferJob struct {
 	TransferJob
-	svc  *Service
-	ctrl *transferControl
-	done chan struct{}
+	svc            *Service
+	ctrl           *transferControl
+	done           chan struct{}
+	conflictCh     chan string
+	conflictPolicy string
 }
 
 /** 传输是否已被取消。 */
@@ -58,7 +64,6 @@ func (j *transferJob) waitReady() error {
 			return fmt.Errorf("传输已取消")
 		}
 		jStatus := ""
-		// 状态由队列锁保护，这里只读当前快照
 		if j.svc != nil {
 			j.svc.jobMu.Lock()
 			jStatus = j.Status
@@ -73,12 +78,67 @@ func (j *transferJob) waitReady() error {
 
 // EnqueueUpload 把上传任务加入队列并立即返回。
 func (s *Service) EnqueueUpload(clientID, localPath, remotePath string) (TransferJob, error) {
-	return s.enqueueTransfer(clientID, localPath, remotePath, "upload")
+	return s.enqueueTransfer(clientID, localPath, remotePath, "upload", "")
 }
 
 // EnqueueDownload 把下载任务加入队列并立即返回。
 func (s *Service) EnqueueDownload(clientID, remotePath, localPath string) (TransferJob, error) {
-	return s.enqueueTransfer(clientID, remotePath, localPath, "download")
+	return s.enqueueTransfer(clientID, remotePath, localPath, "download", "")
+}
+
+// EnqueueUploads 把多个本地路径上传到远端目录。
+func (s *Service) EnqueueUploads(clientID string, localPaths []string, remoteDir string) ([]TransferJob, error) {
+	return s.enqueueBatch(clientID, localPaths, remoteDir, "upload")
+}
+
+// EnqueueDownloads 把多个远端路径下载到本地目录。
+func (s *Service) EnqueueDownloads(clientID string, remotePaths []string, localDir string) ([]TransferJob, error) {
+	return s.enqueueBatch(clientID, remotePaths, localDir, "download")
+}
+
+// EnqueueImports 把系统拖入的本地路径复制到当前本地目录。
+func (s *Service) EnqueueImports(localPaths []string, localDir string) ([]TransferJob, error) {
+	return s.enqueueBatch("", localPaths, localDir, "import")
+}
+
+// ResolveTransferConflict 处理同名冲突：overwrite / skip / cancel。
+func (s *Service) ResolveTransferConflict(id, action string, applyAll bool) error {
+	// 1. 校验任务仍在等待冲突选择
+	// 2. 应用到本任务，必要时记下批次策略
+	// 3. 唤醒传输循环继续或取消
+	job := s.findJob(id)
+	if job == nil {
+		return fmt.Errorf("传输任务不存在")
+	}
+	action = strings.TrimSpace(action)
+	if action != "overwrite" && action != "skip" && action != "cancel" {
+		return fmt.Errorf("传输路径无效")
+	}
+	s.jobMu.Lock()
+	status := job.Status
+	batchID := job.BatchID
+	s.jobMu.Unlock()
+	if status != "conflict" {
+		return nil
+	}
+	if applyAll && (action == "overwrite" || action == "skip") {
+		s.jobMu.Lock()
+		job.conflictPolicy = action
+		if batchID != "" {
+			s.batchPolicy[batchID] = action
+		}
+		s.jobMu.Unlock()
+	}
+	if action == "cancel" {
+		if job.ctrl != nil && job.ctrl.cancel != nil {
+			job.ctrl.cancel()
+		}
+	}
+	select {
+	case job.conflictCh <- action:
+	default:
+	}
+	return nil
 }
 
 // ListTransfers 返回全部传输任务，新的在前。
@@ -118,6 +178,12 @@ func (s *Service) CancelTransfer(id string) error {
 	}
 	if job.ctrl != nil && job.ctrl.cancel != nil {
 		job.ctrl.cancel()
+	}
+	if status == "conflict" {
+		select {
+		case job.conflictCh <- "cancel":
+		default:
+		}
 	}
 	if status == "pending" || status == "paused" || status == "waiting" {
 		s.finishJob(job, "cancelled", "传输已取消")
@@ -189,40 +255,94 @@ func (s *Service) ClearTransferRecords() {
 	s.emitTransfers()
 }
 
-func (s *Service) enqueueTransfer(clientID, src, dst, direction string) (TransferJob, error) {
-	// 1. 确认连接和路径有效
+func (s *Service) enqueueBatch(clientID string, sources []string, destDir, direction string) ([]TransferJob, error) {
+	if len(sources) == 0 {
+		return []TransferJob{}, nil
+	}
+	destDir = strings.TrimSpace(destDir)
+	if destDir == "" {
+		return nil, fmt.Errorf("传输路径无效")
+	}
+	batchID := ids.New()
+	out := make([]TransferJob, 0, len(sources))
+	for _, src := range sources {
+		src = strings.TrimSpace(src)
+		if src == "" {
+			continue
+		}
+		name := path.Base(src)
+		if direction != "download" {
+			name = filepath.Base(src)
+		}
+		dst := path.Join(cleanRemotePath(destDir), name)
+		if direction == "download" || direction == "import" {
+			dst = filepath.Join(destDir, name)
+		}
+		job, err := s.enqueueTransfer(clientID, src, dst, direction, batchID)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, job)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("传输路径无效")
+	}
+	return out, nil
+}
+
+func (s *Service) enqueueTransfer(clientID, src, dst, direction, batchID string) (TransferJob, error) {
+	// 1. 确认连接和路径有效；本地导入不要求 SFTP
 	// 2. 登记任务并唤醒队列
 	// 3. 返回当前任务快照
-	item, err := s.remote(clientID)
-	if err != nil {
-		return TransferJob{}, err
-	}
 	src = strings.TrimSpace(src)
 	dst = strings.TrimSpace(dst)
 	if src == "" || dst == "" {
 		return TransferJob{}, fmt.Errorf("传输路径无效")
 	}
+	hostID := ""
+	hostName := ""
+	if direction != "import" {
+		item, err := s.remote(clientID)
+		if err != nil {
+			return TransferJob{}, err
+		}
+		hostID = item.hostID
+		hostName = s.hostName(item.hostID)
+	}
 	name := path.Base(src)
-	if direction == "upload" {
+	if direction != "download" {
 		name = filepath.Base(src)
+	}
+	isDir := false
+	if direction == "download" {
+		if item, err := s.remote(clientID); err == nil && item.client != nil {
+			if info, statErr := item.client.Lstat(cleanRemotePath(src)); statErr == nil {
+				isDir = info.IsDir()
+			}
+		}
+	} else if info, err := os.Lstat(src); err == nil {
+		isDir = info.IsDir()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &transferJob{
 		TransferJob: TransferJob{
 			ID:        ids.New(),
 			ClientID:  clientID,
-			HostID:    item.hostID,
-			HostName:  s.hostName(item.hostID),
+			HostID:    hostID,
+			HostName:  hostName,
 			Direction: direction,
 			Name:      name,
 			Src:       src,
 			Dst:       dst,
 			Status:    "pending",
 			CreatedAt: time.Now().UnixMilli(),
+			IsDir:     isDir,
+			BatchID:   batchID,
 		},
-		svc:  s,
-		ctrl: &transferControl{ctx: ctx, cancel: cancel},
-		done: make(chan struct{}),
+		svc:        s,
+		ctrl:       &transferControl{ctx: ctx, cancel: cancel},
+		done:       make(chan struct{}),
+		conflictCh: make(chan string, 1),
 	}
 	s.jobMu.Lock()
 	s.jobs = append(s.jobs, job)
@@ -285,7 +405,7 @@ func (s *Service) setJobPaused(id string, paused bool) error {
 	}
 	s.jobMu.Lock()
 	switch job.Status {
-	case "done", "failed", "cancelled":
+	case "done", "failed", "cancelled", "conflict":
 		s.jobMu.Unlock()
 		return nil
 	case "running", "pending":
@@ -325,6 +445,15 @@ func (s *Service) updateJobProgress(job *transferJob, written, total int64, phas
 	s.emitTransfers()
 }
 
+func (s *Service) setJobDir(job *transferJob, isDir bool) {
+	if job == nil {
+		return
+	}
+	s.jobMu.Lock()
+	job.IsDir = isDir
+	s.jobMu.Unlock()
+}
+
 func (s *Service) finishJob(job *transferJob, status, errText string) {
 	if job == nil {
 		return
@@ -336,6 +465,7 @@ func (s *Service) finishJob(job *transferJob, status, errText string) {
 	}
 	job.Status = status
 	job.Error = errText
+	job.ConflictPath = ""
 	s.jobMu.Unlock()
 	select {
 	case <-job.done:
@@ -391,7 +521,7 @@ func (s *Service) runNextTransfer() {
 			if job == nil {
 				continue
 			}
-			if job.Status == "running" || job.Status == "paused" {
+			if job.Status == "running" || job.Status == "paused" || job.Status == "conflict" {
 				running = true
 				break
 			}
@@ -407,12 +537,17 @@ func (s *Service) runNextTransfer() {
 		s.jobMu.Unlock()
 		s.emitTransfers()
 
-		item, err := s.remote(next.ClientID)
-		if err != nil {
-			s.finishJob(next, "failed", err.Error())
-			continue
+		var err error
+		if next.Direction == "import" {
+			err = s.importPath(next.Src, next.Dst, next)
+		} else {
+			item, remoteErr := s.remote(next.ClientID)
+			if remoteErr != nil {
+				s.finishJob(next, "failed", remoteErr.Error())
+				continue
+			}
+			err = s.copyPath(next.Src, next.Dst, next.Direction == "upload", item, next)
 		}
-		err = s.copyFile(next.Src, next.Dst, next.Direction == "upload", item, next)
 		if err != nil {
 			if next.cancelled() || err.Error() == "传输已取消" {
 				s.finishJob(next, "cancelled", "传输已取消")
@@ -430,4 +565,83 @@ func (s *Service) emitTransfers() {
 		return
 	}
 	s.app.Event.Emit("sftp:transfer", s.ListTransfers())
+}
+
+// resolveConflict 目标已存在时按策略跳过、覆盖或等待用户选择。
+func (s *Service) resolveConflict(job *transferJob, target string, remoteDest bool, item *remoteClient, localDest bool) (bool, error) {
+	// 1. 目标不存在则直接传输
+	// 2. 类型不一致直接失败
+	// 3. 已有覆盖/跳过策略则沿用，否则进入 conflict 等待前端
+	exists := false
+	isDir := false
+	if localDest {
+		info, err := os.Stat(target)
+		if err == nil {
+			exists = true
+			isDir = info.IsDir()
+		}
+	} else if remoteDest && item != nil && item.client != nil {
+		info, err := item.client.Stat(target)
+		if err == nil {
+			exists = true
+			isDir = info.IsDir()
+		}
+	}
+	if !exists {
+		return false, nil
+	}
+	if isDir {
+		return false, fmt.Errorf("目标类型冲突")
+	}
+	if job == nil {
+		return false, nil
+	}
+	policy := ""
+	s.jobMu.Lock()
+	policy = job.conflictPolicy
+	if policy == "" && job.BatchID != "" {
+		policy = s.batchPolicy[job.BatchID]
+	}
+	s.jobMu.Unlock()
+	if policy == "overwrite" {
+		return false, nil
+	}
+	if policy == "skip" {
+		return true, nil
+	}
+
+	s.jobMu.Lock()
+	job.Status = "conflict"
+	job.ConflictPath = target
+	s.jobMu.Unlock()
+	s.emitTransfers()
+
+	var action string
+	select {
+	case <-job.ctrl.ctx.Done():
+		s.restoreRunning(job)
+		return false, fmt.Errorf("传输已取消")
+	case action = <-job.conflictCh:
+	}
+	s.restoreRunning(job)
+	if job.cancelled() || action == "cancel" {
+		return false, fmt.Errorf("传输已取消")
+	}
+	if action == "skip" {
+		return true, nil
+	}
+	return false, nil
+}
+
+func (s *Service) restoreRunning(job *transferJob) {
+	if job == nil {
+		return
+	}
+	s.jobMu.Lock()
+	if job.Status == "conflict" {
+		job.Status = "running"
+		job.ConflictPath = ""
+	}
+	s.jobMu.Unlock()
+	s.emitTransfers()
 }

@@ -29,6 +29,11 @@ export const DialogRefresh = "dialog:refresh";
 export const DialogResult = "dialog:result";
 
 /**
+ * Name of the custom event "files-dropped".
+ */
+export const FilesDropped = "files-dropped";
+
+/**
  * Name of the custom event "hostkey:prompt".
  */
 export const HostkeyPrompt = "hostkey:prompt";

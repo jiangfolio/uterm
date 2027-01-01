@@ -53,7 +53,9 @@ def main() -> None:
             rf"\g<1>{version}\g<2>",
         )
     replace_once(root / "build/windows/nsis/wails_tools.nsh", r'!define INFO_PRODUCTVERSION "[^"]+"', f'!define INFO_PRODUCTVERSION "{version}"')
-    replace_once(root / "frontend/src/modules/about/AboutView.vue", r'version: "[^"]+"', f'version: "{version}"')
+    replace_once(root / "internal/version/version.go", r'Current = "[^"]+"', f'Current = "{version}"')
+    replace_once(root / "frontend/src/modules/about/AboutView.vue", r'fallbackVersion = "[^"]+"', f'fallbackVersion = "{version}"')
+    replace_once(root / "frontend/src/stores/update.ts", r'fallbackVersion = "[^"]+"', f'fallbackVersion = "{version}"')
     print(version)
 
 

@@ -4,9 +4,11 @@ import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
 import { connectLocal } from "@/services/connect";
 import { openAboutWindow, openSettingsWindow } from "@/services/dialog";
+import { useUpdateStore } from "@/stores/update";
 import { useWindowStore } from "@/stores/window";
 
 const win = useWindowStore();
+const update = useUpdateStore();
 const { t } = useI18n();
 
 async function openLocal() {
@@ -57,13 +59,14 @@ async function openLocal() {
       <UiIcon :icon="Settings" :size="16" />
     </button>
     <button
-      class="rail-btn"
+      class="rail-btn about-btn"
       :class="{ active: win.activeTab?.kind === 'about' }"
       type="button"
-      :title="t('nav.about')"
+      :title="update.hasUpdate ? t('about.updateAvailable', { version: update.latestVersion }) : t('nav.about')"
       @click="openAboutWindow"
     >
       <UiIcon :icon="Info" :size="16" />
+      <span v-if="update.hasUpdate" class="badge" aria-hidden="true" />
     </button>
   </aside>
 </template>
@@ -101,6 +104,19 @@ async function openLocal() {
 .rail-btn.active {
   background: var(--bg-active);
   color: var(--text);
+}
+.about-btn {
+  position: relative;
+}
+.badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 1px var(--rail);
 }
 .spacer {
   flex: 1;

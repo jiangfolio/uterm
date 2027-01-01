@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { Events } from "@wailsio/runtime";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
@@ -37,7 +37,32 @@ const pickerHosts = computed(() => {
   return hosts.hosts;
 });
 const editorKey = computed(() => `${dialog.value?.dialog_id || ""}:${dialog.value?.payload || ""}`);
+const fileEditorReady = ref(false);
 let offRefresh: (() => void) | null = null;
+
+/** 文件编辑器首帧布局完成后再显示窗口，避免先看到缩矮再撑高。 */
+function markFileEditorReady() {
+  fileEditorReady.value = true;
+}
+
+/** 等待文件编辑器就绪；超时仍显示，避免窗口一直隐藏。 */
+async function waitFileEditorReady() {
+  // 1. 非文件编辑弹窗不等待
+  // 2. 已就绪则立刻返回
+  // 3. 超时后也继续显示，保证失败路径能看到错误
+  if (dialog.value?.kind !== "file_editor") {
+    return;
+  }
+  if (fileEditorReady.value) {
+    return;
+  }
+  const started = Date.now();
+  while (!fileEditorReady.value && Date.now() - started < 2500) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 16);
+    });
+  }
+}
 
 /** 兼容 Wails 事件回调里 data 直接给出或包一层的两种形态。 */
 function eventData(ev: any) {
@@ -48,6 +73,7 @@ function eventData(ev: any) {
 }
 
 async function loadDialog(dialogId: string) {
+  fileEditorReady.value = false;
   dialog.value = await windowApi.GetDialog(dialogId);
   inputValue.value = payload.value.value || "";
   if (dialog.value?.kind === "host_picker" && !Array.isArray(payload.value.hosts)) {
@@ -72,6 +98,8 @@ onMounted(async () => {
     error.value = err?.message || t("dialog.loadFailed");
   } finally {
     loading.value = false;
+    await nextTick();
+    await waitFileEditorReady();
     await revealCurrentWindow();
   }
   offRefresh = Events.On("dialog:refresh", (ev: any) => {
@@ -121,6 +149,7 @@ async function submit(ok: boolean, value = "") {
       :key="editorKey"
       :dialog-id="dialog.dialog_id"
       :file="payload"
+      @ready="markFileEditorReady"
     />
     <HostKeyModal
       v-else-if="dialog?.kind === 'host_key'"
@@ -172,6 +201,11 @@ async function submit(ok: boolean, value = "") {
   display: flex;
   flex-direction: column;
   background: var(--bg);
+}
+.panel-shell > :deep(.editor) {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
 }
 .dialog-body {
   flex: 1;

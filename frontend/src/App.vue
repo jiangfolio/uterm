@@ -8,6 +8,8 @@ import { windowApi } from "@/services/api";
 import { revealCurrentWindow } from "@/services/panel";
 import { useHostsStore } from "@/stores/hosts";
 import { useSettingsStore } from "@/stores/settings";
+import { useUpdateStore } from "@/stores/update";
+import { loadPrefs } from "@/services/prefs";
 import { i18n } from "@/i18n";
 import { useWindowStore } from "@/stores/window";
 
@@ -23,6 +25,7 @@ const AppDialog = defineAsyncComponent(() => import("@/modules/dialog/AppDialog.
 const win = useWindowStore();
 const hosts = useHostsStore();
 const settings = useSettingsStore();
+const update = useUpdateStore();
 const panel = computed(() => new URLSearchParams(window.location.search).get("panel") || "");
 const isWorkspace = computed(
   () => panel.value !== "settings" && panel.value !== "about" && panel.value !== "dialog" && panel.value !== "sftp",
@@ -54,14 +57,22 @@ onMounted(async () => {
   if (!isWorkspace.value) {
     return;
   }
-  // 1. 初始化窗口、设置和主机数据
-  // 2. 连接终端流并显示主窗口
-  // 3. 监听跨窗口事件，并预取辅助窗口页面
+  // 1. 窗口就绪后再迁一次本地残留偏好，避免启动过早读不到 WebView 存储
+  // 2. 初始化窗口、设置和主机数据
+  // 3. 连接终端流并显示主窗口
+  // 4. 监听跨窗口事件，预取辅助窗口，并后台检查 GitHub 新版本
+  await loadPrefs(true);
   await Promise.all([win.bootstrap(), settings.load(), hosts.load(), import("@/layouts/AppShell.vue")]);
   connectTerminalStream();
   await nextTick();
   await revealCurrentWindow();
   prefetchPanels();
+  void (async () => {
+    await update.loadVersion();
+    await update.check();
+    await nextTick();
+    await update.promptIfNeeded();
+  })();
   offs.push(Events.On("hosts:changed", () => hosts.load()));
   offs.push(Events.On("settings:changed", () => settings.load()));
   offs.push(Events.On("window:changed", () => win.bootstrap()));

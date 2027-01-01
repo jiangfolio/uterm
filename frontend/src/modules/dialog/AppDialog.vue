@@ -45,7 +45,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- 输入和确认盖在当前窗口上，不再弹出系统窗口 -->
+  <!-- 输入、确认和传输冲突盖在当前窗口上，不再弹出系统窗口 -->
   <div v-if="dialog.open" ref="rootEl" class="mask" @click="dialog.cancel()">
     <section class="dialog" @click.stop>
       <header>
@@ -58,10 +58,17 @@ onUnmounted(() => {
         @keyup.enter="dialog.accept()"
       />
       <p v-else class="message">{{ dialog.message }}</p>
+      <!-- 同名冲突可一次应用到后续冲突项 -->
+      <label v-if="dialog.kind === 'conflict'" class="apply">
+        <input v-model="dialog.applyAll" type="checkbox" />
+        <span>{{ t("sftp.applyAllConflicts") }}</span>
+      </label>
       <footer>
-        <UiButton @click="dialog.cancel()">{{ t("dialog.cancel") }}</UiButton>
+        <UiButton v-if="dialog.kind === 'update'" @click="dialog.skip()">{{ dialog.skipText }}</UiButton>
+        <UiButton v-else @click="dialog.cancel()">{{ dialog.cancelText || t("dialog.cancel") }}</UiButton>
+        <UiButton v-if="dialog.kind === 'conflict'" @click="dialog.skip()">{{ t("sftp.skip") }}</UiButton>
         <UiButton :variant="dialog.kind === 'confirm' && dialog.danger ? 'danger' : 'primary'" @click="dialog.accept()">
-          {{ t("dialog.ok") }}
+          {{ dialog.okText || (dialog.kind === "conflict" ? t("sftp.overwrite") : t("dialog.ok")) }}
         </UiButton>
       </footer>
     </section>
@@ -97,9 +104,17 @@ header strong {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.apply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
 footer {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 }
 </style>

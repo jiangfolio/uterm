@@ -57,10 +57,31 @@ export function EnqueueDownload(clientID: string, remotePath: string, localPath:
 }
 
 /**
+ * EnqueueDownloads 把多个远端路径下载到本地目录。
+ */
+export function EnqueueDownloads(clientID: string, remotePaths: string[] | null, localDir: string): $CancellablePromise<$models.TransferJob[] | null> {
+    return $Call.ByID(889085848, clientID, remotePaths, localDir);
+}
+
+/**
+ * EnqueueImports 把系统拖入的本地路径复制到当前本地目录。
+ */
+export function EnqueueImports(localPaths: string[] | null, localDir: string): $CancellablePromise<$models.TransferJob[] | null> {
+    return $Call.ByID(3996959479, localPaths, localDir);
+}
+
+/**
  * EnqueueUpload 把上传任务加入队列并立即返回。
  */
 export function EnqueueUpload(clientID: string, localPath: string, remotePath: string): $CancellablePromise<$models.TransferJob> {
     return $Call.ByID(808271986, clientID, localPath, remotePath);
+}
+
+/**
+ * EnqueueUploads 把多个本地路径上传到远端目录。
+ */
+export function EnqueueUploads(clientID: string, localPaths: string[] | null, remoteDir: string): $CancellablePromise<$models.TransferJob[] | null> {
+    return $Call.ByID(3627794835, clientID, localPaths, remoteDir);
 }
 
 /**
@@ -173,6 +194,13 @@ export function RenameLocal($from: string, to: string): $CancellablePromise<void
  */
 export function RenameRemote(clientID: string, $from: string, to: string): $CancellablePromise<void> {
     return $Call.ByID(3270162627, clientID, $from, to);
+}
+
+/**
+ * ResolveTransferConflict 处理同名冲突：overwrite / skip / cancel。
+ */
+export function ResolveTransferConflict(id: string, action: string, applyAll: boolean): $CancellablePromise<void> {
+    return $Call.ByID(7208968, id, action, applyAll);
 }
 
 /**

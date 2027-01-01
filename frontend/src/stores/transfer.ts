@@ -20,7 +20,7 @@ export const useTransferStore = defineStore("transfer", {
   }),
   getters: {
     activeCount(state) {
-      return state.jobs.filter((item) => item.status === "running" || item.status === "paused").length;
+      return state.jobs.filter((item) => item.status === "running" || item.status === "paused" || item.status === "conflict").length;
     },
     paused(state) {
       return state.jobs.some((item) => item.status === "paused" || item.status === "waiting");
@@ -28,8 +28,11 @@ export const useTransferStore = defineStore("transfer", {
     /** 仍在排队或传输中的任务，供收起后的状态栏汇总进度。 */
     liveJobs(state) {
       return state.jobs.filter((item) =>
-        item.status === "pending" || item.status === "running" || item.status === "paused" || item.status === "waiting",
+        item.status === "pending" || item.status === "running" || item.status === "paused" || item.status === "waiting" || item.status === "conflict",
       );
+    },
+    conflictJob(state) {
+      return state.jobs.find((item) => item.status === "conflict") || null;
     },
     verifying(): boolean {
       return this.liveJobs.some((item: any) => item.phase === "verify");

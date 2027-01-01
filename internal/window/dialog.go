@@ -312,8 +312,11 @@ func (s *Service) OpenSftp(hostID string) error {
 		ready := s.sftpReady
 		s.mu.Unlock()
 
-		win := s.app.Window.NewWithOptions(s.panelOptions("sftp", "SFTP", rawURL, 1100, 700, true, false))
+		opts := s.panelOptions("sftp", "SFTP", rawURL, 1100, 700, true, false)
+		opts.EnableFileDrop = true
+		win := s.app.Window.NewWithOptions(opts)
 		win.SetMinSize(800, 500)
+		s.bindFileDrop(win)
 		s.bindPanelHide(win, "sftp", nil)
 		s.watchReady("sftp")
 

@@ -15,6 +15,7 @@ import (
 	"uterm/internal/snippet"
 	"uterm/internal/store"
 	"uterm/internal/terminal"
+	"uterm/internal/update"
 	"uterm/internal/window"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -31,12 +32,13 @@ type Runtime struct {
 	Snippets *snippet.Service
 	Windows  *window.Service
 	Agent    *agent.Service
+	Update   *update.Service
 	Manager  *session.Manager
 }
 
 // Start 初始化存储、服务并运行桌面应用。
 func Start(assets fs.FS) error {
-	// 1. 准备数据目录、数据库和加密金库
+	// 1. 准备数据目录、数据库和加密金库，并把旧 WebView 偏好迁入 SQLite
 	// 2. 创建各业务服务并注册到 Wails
 	// 3. 打开主窗口并进入事件循环
 	dataDir, err := paths.DataDir()
@@ -45,6 +47,10 @@ func Start(assets fs.FS) error {
 	}
 	st, err := store.Open(filepath.Join(dataDir, "uterm.db"))
 	if err != nil {
+		return err
+	}
+	if err := settings.MigrateLegacyPrefs(st); err != nil {
+		_ = st.Close()
 		return err
 	}
 	vault, err := crypto.Open(dataDir)
@@ -60,6 +66,7 @@ func Start(assets fs.FS) error {
 	sftpSvc := sftp.NewService(st, manager, termSvc)
 	snippetSvc := snippet.NewService(st)
 	agentSvc := agent.NewService(st, vault, manager)
+	updateSvc := update.NewService()
 	winSvc := window.NewService(manager, func() bool {
 		values, err := settingsSvc.Get()
 		if err != nil {
@@ -81,6 +88,7 @@ func Start(assets fs.FS) error {
 	application.RegisterEvent[string]("window:close-request")
 	application.RegisterEvent[bool]("snippets:changed")
 	application.RegisterEvent[string]("sftp:connect")
+	application.RegisterEvent[map[string]any]("files-dropped")
 	application.RegisterEvent[agent.Event]("agent:event")
 	application.RegisterEvent[bool]("agent:config")
 
@@ -94,6 +102,7 @@ func Start(assets fs.FS) error {
 			application.NewService(sftpSvc),
 			application.NewService(snippetSvc),
 			application.NewService(agentSvc),
+			application.NewService(updateSvc),
 			application.NewService(winSvc),
 		},
 		Assets: application.AssetOptions{

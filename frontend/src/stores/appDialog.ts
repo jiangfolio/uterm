@@ -1,14 +1,18 @@
 import { defineStore } from "pinia";
 
-/** 当前窗口内的输入/确认框，不再另开系统弹窗。 */
+/** 当前窗口内的输入/确认/冲突框，不再另开系统弹窗。 */
 export const useAppDialogStore = defineStore("appDialog", {
   state: () => ({
     open: false,
-    kind: "prompt" as "prompt" | "confirm",
+    kind: "prompt" as "prompt" | "confirm" | "conflict" | "update",
     title: "",
     message: "",
     value: "",
     danger: false,
+    applyAll: false,
+    okText: "",
+    cancelText: "",
+    skipText: "",
     resolve: null as null | ((result: any) => void),
   }),
   actions: {
@@ -23,13 +27,17 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.message = "";
       this.value = String(value || "");
       this.danger = false;
+      this.applyAll = false;
+      this.okText = "";
+      this.cancelText = "";
+      this.skipText = "";
       this.open = true;
       return new Promise<string | null>((resolve) => {
         this.resolve = resolve;
       });
     },
     /** 打开确认框并等待结果。 */
-    confirm(title: string, message: string, danger = false) {
+    confirm(title: string, message: string, danger = false, labels: any = null) {
       // 1. 若已有未完成弹窗，先按取消结束
       // 2. 写入标题和说明后打开确认框
       // 3. 返回 Promise，确认 true，取消 false
@@ -39,8 +47,52 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.message = message;
       this.value = "";
       this.danger = Boolean(danger);
+      this.applyAll = false;
+      this.okText = String(labels?.ok || "");
+      this.cancelText = String(labels?.cancel || "");
+      this.skipText = "";
       this.open = true;
       return new Promise<boolean>((resolve) => {
+        this.resolve = resolve;
+      });
+    },
+    /** 打开更新提示框，返回 skip / later / update。 */
+    updatePrompt(title: string, message: string, labels: any = null) {
+      // 1. 若已有未完成弹窗，先按稍后关闭结束
+      // 2. 写入跳过和前往更新文案后打开更新框
+      // 3. 返回用户选择：跳过此版本或前往更新；关闭弹窗视为稍后
+      this.finish("later");
+      this.kind = "update";
+      this.title = title;
+      this.message = message;
+      this.value = "";
+      this.danger = false;
+      this.applyAll = false;
+      this.okText = String(labels?.ok || "");
+      this.cancelText = "";
+      this.skipText = String(labels?.skip || "");
+      this.open = true;
+      return new Promise<string>((resolve) => {
+        this.resolve = resolve;
+      });
+    },
+    /** 打开同名冲突框，返回覆盖/跳过/取消以及是否应用到其余冲突。 */
+    conflict(title: string, message: string) {
+      // 1. 若已有未完成弹窗，先按取消结束
+      // 2. 打开三选一冲突框
+      // 3. 取消时返回 cancel
+      this.finish({ action: "cancel", apply_all: false });
+      this.kind = "conflict";
+      this.title = title;
+      this.message = message;
+      this.value = "";
+      this.danger = false;
+      this.applyAll = false;
+      this.okText = "";
+      this.cancelText = "";
+      this.skipText = "";
+      this.open = true;
+      return new Promise<any>((resolve) => {
         this.resolve = resolve;
       });
     },
@@ -50,11 +102,39 @@ export const useAppDialogStore = defineStore("appDialog", {
         this.finish(String(this.value || ""));
         return;
       }
+      if (this.kind === "conflict") {
+        this.finish({ action: "overwrite", apply_all: Boolean(this.applyAll) });
+        return;
+      }
+      if (this.kind === "update") {
+        this.finish("update");
+        return;
+      }
       this.finish(true);
     },
-    /** 取消当前弹窗。 */
+    /** 冲突框选择跳过；更新框选择跳过这个版本。 */
+    skip() {
+      if (this.kind === "update") {
+        this.finish("skip");
+        return;
+      }
+      this.finish({ action: "skip", apply_all: Boolean(this.applyAll) });
+    },
+    /** 取消当前弹窗。更新框关闭视为本次不处理。 */
     cancel() {
-      this.finish(this.kind === "prompt" ? null : false);
+      if (this.kind === "prompt") {
+        this.finish(null);
+        return;
+      }
+      if (this.kind === "conflict") {
+        this.finish({ action: "cancel", apply_all: false });
+        return;
+      }
+      if (this.kind === "update") {
+        this.finish("later");
+        return;
+      }
+      this.finish(false);
     },
     /** 结束等待并关闭弹窗。 */
     finish(result: any) {

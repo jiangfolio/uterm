@@ -22,8 +22,29 @@ export function Get(): $CancellablePromise<$models.Values> {
 }
 
 /**
+ * GetPref 读取一条界面偏好，不存在返回空字符串。
+ */
+export function GetPref(key: string): $CancellablePromise<string> {
+    return $Call.ByID(485455548, key);
+}
+
+/**
+ * ListPrefs 返回全部界面偏好，供启动时一次加载。
+ */
+export function ListPrefs(): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(4266025627);
+}
+
+/**
  * Save 保存配置并通知所有窗口。
  */
 export function Save(values: $models.Values): $CancellablePromise<$models.Values> {
     return $Call.ByID(2624467458, values);
+}
+
+/**
+ * SetPref 把一条界面偏好写入 SQLite。
+ */
+export function SetPref(key: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(3545396968, key, value);
 }
