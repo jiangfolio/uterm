@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Pause, Play, RotateCcw, Search, Trash2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
@@ -7,7 +7,6 @@ import UiIcon from "@/components/UiIcon.vue";
 import UiInput from "@/components/UiInput.vue";
 import UiSelect from "@/components/UiSelect.vue";
 import { sftpApi } from "@/services/api";
-import { conflictDialog } from "@/services/dialog";
 import { translateError } from "@/services/errors";
 import { useTransferStore } from "@/stores/transfer";
 import { useWindowStore } from "@/stores/window";
@@ -19,7 +18,6 @@ const tab = ref("all");
 const hostId = ref("");
 const direction = ref("");
 const keyword = ref("");
-let resolvingConflict = "";
 
 const tabs = computed(() => [
   { id: "all", label: t("transfer.all") },
@@ -164,37 +162,6 @@ function directionText(direction: string) {
   }
   return t("transfer.download");
 }
-
-/** 传输任务进入冲突态时询问覆盖、跳过或取消。 */
-async function resolveConflictJob(job: any) {
-  // 1. 同一任务只弹一次，避免列表刷新重复打开
-  // 2. 把用户选择回传后端
-  // 3. 取消则结束该任务
-  if (!job?.id || resolvingConflict === job.id) {
-    return;
-  }
-  resolvingConflict = job.id;
-  try {
-    const name = String(job.conflict_path || job.name || "");
-    const result = await conflictDialog(t("sftp.conflictTitle"), t("sftp.conflictConfirm", { name }));
-    const action = String(result?.action || "cancel");
-    await sftpApi.ResolveTransferConflict(job.id, action, Boolean(result?.apply_all));
-  } catch (err: any) {
-    win.showToast(translateError(err?.message, t("sftp.actionFailed")));
-    await sftpApi.ResolveTransferConflict(job.id, "cancel", false);
-  } finally {
-    resolvingConflict = "";
-  }
-}
-
-watch(
-  () => transfer.conflictJob,
-  (job) => {
-    if (job) {
-      void resolveConflictJob(job);
-    }
-  },
-);
 
 /** Esc 关闭传输中心。 */
 function onKey(event: KeyboardEvent) {

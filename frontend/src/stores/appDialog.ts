@@ -13,13 +13,30 @@ export const useAppDialogStore = defineStore("appDialog", {
     okText: "",
     cancelText: "",
     skipText: "",
+    validate: null as any,
     resolve: null as null | ((result: any) => void),
   }),
+  getters: {
+    /** 输入框当前错误；空字符串表示可以通过。 */
+    promptError(state) {
+      if (state.kind !== "prompt") {
+        return "";
+      }
+      const text = String(state.value || "").trim();
+      if (!text) {
+        return "";
+      }
+      if (typeof state.validate !== "function") {
+        return "";
+      }
+      return String(state.validate(state.value) || "");
+    },
+  },
   actions: {
     /** 打开输入框并等待结果；取消时返回 null。 */
-    prompt(title: string, value = "") {
+    prompt(title: string, value = "", validate: any = null) {
       // 1. 若已有未完成弹窗，先按取消结束
-      // 2. 写入标题和默认值后打开输入框
+      // 2. 写入标题、默认值和可选校验后打开输入框
       // 3. 返回 Promise，等用户确认或取消
       this.finish(null);
       this.kind = "prompt";
@@ -31,6 +48,7 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.okText = "";
       this.cancelText = "";
       this.skipText = "";
+      this.validate = typeof validate === "function" ? validate : null;
       this.open = true;
       return new Promise<string | null>((resolve) => {
         this.resolve = resolve;
@@ -51,6 +69,7 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.okText = "";
       this.cancelText = "";
       this.skipText = "";
+      this.validate = null;
       this.open = true;
       return new Promise<string | null>((resolve) => {
         this.resolve = resolve;
@@ -71,6 +90,7 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.okText = String(labels?.ok || "");
       this.cancelText = String(labels?.cancel || "");
       this.skipText = "";
+      this.validate = null;
       this.open = true;
       return new Promise<boolean>((resolve) => {
         this.resolve = resolve;
@@ -91,6 +111,7 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.okText = String(labels?.ok || "");
       this.cancelText = "";
       this.skipText = String(labels?.skip || "");
+      this.validate = null;
       this.open = true;
       return new Promise<string>((resolve) => {
         this.resolve = resolve;
@@ -111,6 +132,7 @@ export const useAppDialogStore = defineStore("appDialog", {
       this.okText = "";
       this.cancelText = "";
       this.skipText = "";
+      this.validate = null;
       this.open = true;
       return new Promise<any>((resolve) => {
         this.resolve = resolve;
@@ -118,7 +140,15 @@ export const useAppDialogStore = defineStore("appDialog", {
     },
     /** 确认当前弹窗。 */
     accept() {
-      if (this.kind === "prompt" || this.kind === "password") {
+      if (this.kind === "prompt") {
+        const text = String(this.value || "").trim();
+        if (!text || this.promptError) {
+          return;
+        }
+        this.finish(text);
+        return;
+      }
+      if (this.kind === "password") {
         this.finish(String(this.value || ""));
         return;
       }
@@ -161,6 +191,7 @@ export const useAppDialogStore = defineStore("appDialog", {
       const resolve = this.resolve;
       this.open = false;
       this.value = "";
+      this.validate = null;
       this.resolve = null;
       resolve?.(result);
     },

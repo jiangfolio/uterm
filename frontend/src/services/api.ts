@@ -6,6 +6,8 @@ import * as SnippetAPI from "../../bindings/uterm/internal/snippet/service";
 import * as AgentAPI from "../../bindings/uterm/internal/agent/service";
 import * as UpdateAPI from "../../bindings/uterm/internal/update/service";
 import * as WindowAPI from "../../bindings/uterm/internal/window/service";
+import * as MonitorAPI from "../../bindings/uterm/internal/monitor/service";
+import * as DockerAPI from "../../bindings/uterm/internal/docker/service";
 
 /** 主机与分组接口。 */
 export const hostsApi = HostAPI;
@@ -23,3 +25,7 @@ export const agentApi = AgentAPI;
 export const windowApi = WindowAPI;
 /** 版本与 GitHub 更新检查接口。 */
 export const updateApi = UpdateAPI;
+/** 遥测监控接口。 */
+export const monitorApi = MonitorAPI;
+/** Docker 管理接口。 */
+export const dockerApi = DockerAPI;

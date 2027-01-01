@@ -4,5 +4,6 @@
 export type {
     Host,
     HostGroup,
+    MonitorSample,
     Snippet
 } from "./models.js";

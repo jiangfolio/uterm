@@ -30,6 +30,29 @@ export interface HostGroup {
 }
 
 /**
+ * MonitorSample 本地监控样本。
+ */
+export interface MonitorSample {
+    "id": number;
+    "host_id": string;
+    "kind": string;
+    "name": string;
+    "remote_seq": number;
+    "collected_at": string;
+    "cpu_percent": number;
+    "mem_percent": number;
+    "mem_used": number;
+    "mem_total": number;
+    "load1": number;
+    "disk_used_percent": number;
+    "disk_read": number;
+    "disk_write": number;
+    "net_recv": number;
+    "net_sent": number;
+    "payload": string;
+}
+
+/**
  * Snippet 终端脚本片段。
  */
 export interface Snippet {

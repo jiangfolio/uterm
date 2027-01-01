@@ -8,6 +8,10 @@ const fallback: SettingsValues = {
   language: "auto",
   terminal_font_size: 13,
   terminal_font: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  editor_font_size: 13,
+  editor_font: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  editor_theme: "dark",
+  editor_wrap: false,
   sftp_show_hidden: false,
   confirm_close: true,
 };
@@ -26,6 +30,13 @@ export const useSettingsStore = defineStore("settings", {
     async load() {
       this.values = { ...fallback, ...((await settingsApi.Get()) as SettingsValues) };
       this.values.terminal_font_size = this.clampFontSize(this.values.terminal_font_size);
+      this.values.editor_font_size = this.clampFontSize(this.values.editor_font_size);
+      if (!this.values.editor_font) {
+        this.values.editor_font = fallback.editor_font;
+      }
+      if (this.values.editor_theme !== "light" && this.values.editor_theme !== "dark" && this.values.editor_theme !== "auto") {
+        this.values.editor_theme = "dark";
+      }
       this.loaded = true;
       this.applyAppearance();
       this.bindSystemTheme();
@@ -43,6 +54,10 @@ export const useSettingsStore = defineStore("settings", {
       const payload = {
         ...values,
         terminal_font_size: this.clampFontSize(values.terminal_font_size),
+        editor_font_size: this.clampFontSize(values.editor_font_size),
+        editor_font: String(values.editor_font || fallback.editor_font),
+        editor_theme: values.editor_theme === "light" || values.editor_theme === "auto" ? values.editor_theme : "dark",
+        editor_wrap: Boolean(values.editor_wrap),
       };
       this.values = { ...fallback, ...((await settingsApi.Save(payload)) as SettingsValues) };
       this.applyAppearance();

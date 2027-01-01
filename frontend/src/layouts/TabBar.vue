@@ -69,6 +69,8 @@ function tabTitle(tab: any) {
   if (tab.kind === "vaults") return t("tab.hosts");
   if (tab.kind === "sftp") return t("tab.sftp");
   if (tab.kind === "snippets") return t("tab.snippets");
+  if (tab.kind === "monitor") return t("tab.monitor");
+  if (tab.kind === "docker") return t("tab.docker");
   if (tab.kind === "settings") return t("tab.settings");
   if (tab.kind === "about") return t("tab.about");
   if (tab.kind === "newtab") return t("tab.newTab");

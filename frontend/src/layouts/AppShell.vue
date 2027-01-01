@@ -10,6 +10,8 @@ const SftpView = defineAsyncComponent(() => import("@/modules/sftp/SftpView.vue"
 const TerminalView = defineAsyncComponent(() => import("@/modules/terminal/TerminalView.vue"));
 const NewTabView = defineAsyncComponent(() => import("@/modules/newtab/NewTabView.vue"));
 const SnippetsView = defineAsyncComponent(() => import("@/modules/snippets/SnippetsView.vue"));
+const MonitorView = defineAsyncComponent(() => import("@/modules/monitor/MonitorView.vue"));
+const DockerView = defineAsyncComponent(() => import("@/modules/docker/DockerView.vue"));
 const SettingsView = defineAsyncComponent(() => import("@/modules/settings/SettingsView.vue"));
 const AboutView = defineAsyncComponent(() => import("@/modules/about/AboutView.vue"));
 import TransferCenter from "@/modules/sftp/TransferCenter.vue";
@@ -123,6 +125,8 @@ function resetDockSplit() {
             <HostsView v-if="win.activeTab?.kind === 'vaults'" />
             <SftpView v-else-if="win.activeTab?.kind === 'sftp'" />
             <SnippetsView v-else-if="win.activeTab?.kind === 'snippets'" />
+            <MonitorView v-else-if="win.activeTab?.kind === 'monitor'" />
+            <DockerView v-else-if="win.activeTab?.kind === 'docker'" />
             <SettingsView v-else-if="win.activeTab?.kind === 'settings'" />
             <AboutView v-else-if="win.activeTab?.kind === 'about'" />
             <NewTabView v-else-if="win.activeTab?.kind === 'newtab'" />

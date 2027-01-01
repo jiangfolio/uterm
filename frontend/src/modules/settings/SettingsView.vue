@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
-import { BotMessageSquare, FlaskConical, Palette, Plug, Search, Terminal, Trash2 } from "@lucide/vue";
+import { BotMessageSquare, FileCode, FlaskConical, Palette, Plug, Search, Terminal, Trash2 } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import { hidePanelWindow, onPanelShow, revealCurrentWindow } from "@/services/panel";
 import UiButton from "@/components/UiButton.vue";
@@ -44,9 +44,15 @@ const languageOptions = computed(() => [
   { value: "zh-CN", label: t("settings.languageZh") },
   { value: "en", label: t("settings.languageEn") },
 ]);
+const editorThemeOptions = computed(() => [
+  { value: "auto", label: t("settings.themeAuto") },
+  { value: "light", label: t("settings.themeLight") },
+  { value: "dark", label: t("settings.themeDark") },
+]);
 const navItems = computed(() => [
   { id: "appearance", label: t("settings.appearance"), icon: Palette },
   { id: "terminal", label: t("settings.terminal"), icon: Terminal },
+  { id: "editor", label: t("settings.editor"), icon: FileCode },
   { id: "agent", label: t("settings.agent"), icon: BotMessageSquare },
   { id: "mcp", label: t("settings.agentMcp"), icon: Plug },
 ]);
@@ -440,6 +446,7 @@ async function save() {
   await settings.save({
     ...form,
     terminal_font_size: settings.clampFontSize(Number(form.terminal_font_size)),
+    editor_font_size: settings.clampFontSize(Number(form.editor_font_size)),
   });
   await agentApi.SaveConfig(agentPayload());
   Object.assign(original, settings.values);
@@ -528,6 +535,24 @@ function onProviderOrUrlEdit() {
           <div class="setting-row">
             <span>{{ t("settings.fontFamily") }}</span>
             <UiInput v-model="form.terminal_font" />
+          </div>
+        </template>
+        <template v-else-if="section.current === 'editor'">
+          <div class="setting-row">
+            <span>{{ t("settings.editorTheme") }}</span>
+            <UiSegmented v-model="form.editor_theme" :options="editorThemeOptions" />
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.fontSize") }}</span>
+            <UiInput v-model="form.editor_font_size" type="number" />
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.fontFamily") }}</span>
+            <UiInput v-model="form.editor_font" />
+          </div>
+          <div class="setting-row">
+            <span>{{ t("settings.editorWrap") }}</span>
+            <UiSwitch v-model="form.editor_wrap" />
           </div>
         </template>
         <template v-else-if="section.current === 'appearance'">

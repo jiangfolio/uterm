@@ -173,11 +173,17 @@ tasks:
 
 
 
+  build:agent:
+    summary: Cross-compiles the Linux collector agent for embedding
+    cmds:
+      - bash ./scripts/build-agent.sh
+
   generate:bindings:
     summary: Generates bindings for the frontend
     run: once
     deps:
       - task: go:mod:tidy
+      - task: build:agent
     sources:
       - "**/*.[jt]s"
       - exclude: frontend/**/*

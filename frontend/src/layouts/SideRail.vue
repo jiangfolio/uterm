@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderOpen, Info, Monitor, ScrollText, Server, Settings } from "@lucide/vue";
+import { Activity, Container, FolderOpen, Info, Monitor, ScrollText, Server, Settings } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
 import { connectLocal } from "@/services/connect";
@@ -44,6 +44,24 @@ async function openLocal() {
       @click="win.openKind('snippets', t('tab.snippets'))"
     >
       <UiIcon :icon="ScrollText" :size="16" />
+    </button>
+    <button
+      class="rail-btn"
+      :class="{ active: win.activeTab?.kind === 'monitor' }"
+      type="button"
+      :title="t('nav.monitor')"
+      @click="win.openKind('monitor', t('tab.monitor'))"
+    >
+      <UiIcon :icon="Activity" :size="16" />
+    </button>
+    <button
+      class="rail-btn"
+      :class="{ active: win.activeTab?.kind === 'docker' }"
+      type="button"
+      :title="t('nav.docker')"
+      @click="win.openKind('docker', t('tab.docker'))"
+    >
+      <UiIcon :icon="Container" :size="16" />
     </button>
     <button class="rail-btn" type="button" :title="t('nav.local')" @click="openLocal">
       <UiIcon :icon="Monitor" :size="16" />

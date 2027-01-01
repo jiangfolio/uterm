@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
-import { BotMessageSquare, FolderOpen, ScrollText, X } from "@lucide/vue";
+import { BotMessageSquare, FolderOpen, ScrollText, SquarePen, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiIcon from "@/components/UiIcon.vue";
 import { getPref, setPref } from "@/services/prefs";
+import { useTermUiStore } from "@/stores/termUi";
 
 const AgentPanel = defineAsyncComponent(() => import("@/modules/agent/AgentPanel.vue"));
 const SnippetPanel = defineAsyncComponent(() => import("@/modules/snippets/SnippetPanel.vue"));
-
 const props = defineProps({
   sftpOpen: { type: Boolean, default: false },
 });
 const emit = defineEmits(["toggle-sftp"]);
 const { t } = useI18n();
+const termUi = useTermUiStore();
 const panel = ref("");
 const dockEl = ref<HTMLElement | null>(null);
 const dockWidth = ref(380);
@@ -179,6 +180,15 @@ onUnmounted(() => {
         @click="openSftp"
       >
         <UiIcon :icon="FolderOpen" :size="16" />
+      </button>
+      <button
+        class="rail-btn"
+        :class="{ active: termUi.cmdBarOpen }"
+        type="button"
+        :title="t('rail.command')"
+        @click="termUi.toggleCmdBar()"
+      >
+        <UiIcon :icon="SquarePen" :size="16" />
       </button>
     </aside>
   </div>

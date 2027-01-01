@@ -76,8 +76,8 @@ export async function openDialog(spec: any) {
 }
 
 /** 输入弹窗，取消时返回 null。盖在当前窗口上，不再另开系统窗口。 */
-export async function promptDialog(title: string, value = "") {
-  return useAppDialogStore().prompt(title, value);
+export async function promptDialog(title: string, value = "", validate: any = null) {
+  return useAppDialogStore().prompt(title, value, validate);
 }
 
 /** 密码弹窗，密文输入，取消时返回 null。 */

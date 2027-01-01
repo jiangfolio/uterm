@@ -39,6 +39,7 @@ const pickerHosts = computed(() => {
 const editorKey = computed(() => `${dialog.value?.dialog_id || ""}:${dialog.value?.payload || ""}`);
 const fileEditorReady = ref(false);
 let offRefresh: (() => void) | null = null;
+let offSettings: (() => void) | null = null;
 
 /** 文件编辑器首帧布局完成后再显示窗口，避免先看到缩矮再撑高。 */
 function markFileEditorReady() {
@@ -109,10 +110,14 @@ onMounted(async () => {
       });
     }
   });
+  offSettings = Events.On("settings:changed", () => {
+    void settings.load();
+  });
 });
 
 onUnmounted(() => {
   offRefresh?.();
+  offSettings?.();
 });
 
 async function submit(ok: boolean, value = "") {

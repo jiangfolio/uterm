@@ -18,6 +18,10 @@ type Values struct {
 	Language         string `json:"language"`
 	TerminalFontSize int    `json:"terminal_font_size"`
 	TerminalFont     string `json:"terminal_font"`
+	EditorFontSize   int    `json:"editor_font_size"`
+	EditorFont       string `json:"editor_font"`
+	EditorTheme      string `json:"editor_theme"`
+	EditorWrap       bool   `json:"editor_wrap"`
 	SFTPShowHidden   bool   `json:"sftp_show_hidden"`
 	ConfirmClose     bool   `json:"confirm_close"`
 }
@@ -46,6 +50,10 @@ func defaultValues() Values {
 		Language:         "auto",
 		TerminalFontSize: 13,
 		TerminalFont:     "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+		EditorFontSize:   13,
+		EditorFont:       "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+		EditorTheme:      "dark",
+		EditorWrap:       false,
 		SFTPShowHidden:   false,
 		ConfirmClose:     true,
 	}
@@ -76,6 +84,15 @@ func (s *Service) Get() (Values, error) {
 	if values.TerminalFont == "" {
 		values.TerminalFont = defaultValues().TerminalFont
 	}
+	if values.EditorFontSize <= 0 {
+		values.EditorFontSize = 13
+	}
+	if values.EditorFont == "" {
+		values.EditorFont = defaultValues().EditorFont
+	}
+	if values.EditorTheme != "light" && values.EditorTheme != "dark" && values.EditorTheme != "auto" {
+		values.EditorTheme = "dark"
+	}
 	return values, nil
 }
 
@@ -92,6 +109,18 @@ func (s *Service) Save(values Values) (Values, error) {
 	}
 	if values.TerminalFontSize > 28 {
 		values.TerminalFontSize = 28
+	}
+	if values.EditorFontSize < 10 {
+		values.EditorFontSize = 10
+	}
+	if values.EditorFontSize > 28 {
+		values.EditorFontSize = 28
+	}
+	if values.EditorFont == "" {
+		values.EditorFont = defaultValues().EditorFont
+	}
+	if values.EditorTheme != "light" && values.EditorTheme != "dark" && values.EditorTheme != "auto" {
+		values.EditorTheme = "dark"
 	}
 	raw, err := json.Marshal(values)
 	if err != nil {
@@ -119,6 +148,8 @@ var prefLimits = map[string]int{
 	"uterm.sftp.cols":               128,
 	"uterm.term.sftp.height":        16,
 	"uterm.rail.agent.width":        16,
+	"uterm.term.cmdbar":             8,
+	"uterm.monitor.panels":          8 << 10,
 }
 
 // GetPref 读取一条界面偏好，不存在返回空字符串。

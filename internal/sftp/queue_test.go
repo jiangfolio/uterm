@@ -1,6 +1,8 @@
 package sftp
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -72,5 +74,51 @@ func TestRemoveLiveTransferRejected(t *testing.T) {
 	}
 	if _, err := svc.RetryTransfer("job-running"); err == nil {
 		t.Fatal("进行中的任务不应重试")
+	}
+}
+
+func TestImportConflictWaitsForChoice(t *testing.T) {
+	srcRoot := t.TempDir()
+	dstRoot := t.TempDir()
+	src := filepath.Join(srcRoot, "note.txt")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dstRoot, "note.txt")
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(nil, nil, nil)
+	jobs, err := svc.EnqueueImports([]string{src}, dstRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	status := ""
+	for time.Now().Before(deadline) {
+		list := svc.ListTransfers()
+		if len(list) == 1 {
+			status = list[0].Status
+			if status == "conflict" || status == "done" || status == "failed" {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if status != "conflict" {
+		t.Fatalf("同名目标应等待用户选择，当前状态 %s", status)
+	}
+	if err := svc.ResolveTransferConflict(jobs[0].ID, "skip", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.waitJob(jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "old" {
+		t.Fatalf("跳过后应保留原文件，得到 %s", got)
 	}
 }

@@ -11,6 +11,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useUpdateStore } from "@/stores/update";
 import { loadPrefs } from "@/services/prefs";
 import { i18n } from "@/i18n";
+import { useTermUiStore } from "@/stores/termUi";
 import { useWindowStore } from "@/stores/window";
 
 const AppShell = defineAsyncComponent(() => import("@/layouts/AppShell.vue"));
@@ -28,6 +29,7 @@ const win = useWindowStore();
 const hosts = useHostsStore();
 const settings = useSettingsStore();
 const update = useUpdateStore();
+const termUi = useTermUiStore();
 const panel = computed(() => new URLSearchParams(window.location.search).get("panel") || "");
 const isWorkspace = computed(
   () => panel.value !== "settings" && panel.value !== "about" && panel.value !== "dialog" && panel.value !== "sftp",
@@ -66,6 +68,7 @@ onMounted(async () => {
   // 3. 连接终端流并显示主窗口
   // 4. 监听跨窗口事件，预取辅助窗口，并后台检查 GitHub 新版本
   await loadPrefs(true);
+  termUi.hydrate();
   await Promise.all([win.bootstrap(), settings.load(), hosts.load(), import("@/layouts/AppShell.vue")]);
   connectTerminalStream();
   await nextTick();

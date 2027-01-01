@@ -12,6 +12,9 @@ const prefKeys = [
   "uterm.sftp.cols",
   "uterm.term.sftp.height",
   "uterm.rail.agent.width",
+  "uterm.term.cmdbar",
+  "uterm.monitor.panels",
+  "uterm.docker.host",
 ];
 
 const cache = new Map<string, string>();

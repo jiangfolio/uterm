@@ -20,6 +20,8 @@ import { translateError } from "@/services/errors";
 import { useI18n } from "vue-i18n";
 import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
+import CommandBar from "./CommandBar.vue";
+import { useTermUiStore } from "@/stores/termUi";
 import { terminalTheme } from "./theme";
 
 const props = defineProps({
@@ -28,6 +30,7 @@ const props = defineProps({
 
 const hostEl = ref<HTMLElement | null>(null);
 const settings = useSettingsStore();
+const termUi = useTermUiStore();
 const win = useWindowStore();
 const { t } = useI18n();
 const reconnecting = ref(false);
@@ -223,6 +226,13 @@ watch(
 );
 
 watch(
+  () => termUi.cmdBarOpen,
+  () => {
+    scheduleFit();
+  },
+);
+
+watch(
   () => [settings.values.terminal_font_size, settings.values.terminal_font],
   () => {
     if (!term) {
@@ -245,6 +255,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="terminal-wrap" @contextmenu="openTermMenu">
     <div ref="hostEl" class="terminal-host" />
+    <CommandBar v-if="termUi.cmdBarOpen" :session-id="tab.session_id" :disabled="disconnected" />
     <ContextMenu
       v-if="menu"
       :x="menu.x"
@@ -282,10 +293,14 @@ onBeforeUnmount(() => {
 }
 .terminal-wrap {
   position: relative;
-  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 8px 0;
   overflow: hidden;
 }
 .terminal-host {
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 .terminal-host :deep(.xterm) {

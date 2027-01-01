@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
@@ -10,6 +10,8 @@ import { useAppDialogStore } from "@/stores/appDialog";
 const dialog = useAppDialogStore();
 const { t } = useI18n();
 const rootEl = ref<HTMLElement | null>(null);
+const promptError = computed(() => dialog.promptError);
+const promptBlocked = computed(() => dialog.kind === "prompt" && (!String(dialog.value || "").trim() || Boolean(promptError.value)));
 
 watch(
   () => dialog.open,
@@ -58,12 +60,15 @@ onUnmounted(() => {
           <UiIcon :icon="X" :size="16" />
         </button>
       </header>
-      <UiInput
-        v-if="dialog.kind === 'prompt'"
-        v-model="dialog.value"
-        :placeholder="dialog.title"
-        @keyup.enter="dialog.accept()"
-      />
+      <template v-if="dialog.kind === 'prompt'">
+        <UiInput
+          v-model="dialog.value"
+          :placeholder="dialog.title"
+          @keyup.enter="dialog.accept()"
+        />
+        <!-- 名称不合法或重名时，确认按钮不可用，并在输入框下给出红字 -->
+        <p v-if="promptError" class="field-error">{{ promptError }}</p>
+      </template>
       <template v-else-if="dialog.kind === 'password'">
         <p v-if="dialog.message" class="message">{{ dialog.message }}</p>
         <!-- 密码认证只走密文框，确认前不回显 -->
@@ -84,7 +89,11 @@ onUnmounted(() => {
         <UiButton v-if="dialog.kind === 'update'" @click="dialog.skip()">{{ dialog.skipText }}</UiButton>
         <UiButton v-else @click="dialog.cancel()">{{ dialog.cancelText || t("dialog.cancel") }}</UiButton>
         <UiButton v-if="dialog.kind === 'conflict'" @click="dialog.skip()">{{ t("sftp.skip") }}</UiButton>
-        <UiButton :variant="dialog.kind === 'confirm' && dialog.danger ? 'danger' : 'primary'" @click="dialog.accept()">
+        <UiButton
+          :variant="dialog.kind === 'confirm' && dialog.danger ? 'danger' : 'primary'"
+          :disabled="promptBlocked"
+          @click="dialog.accept()"
+        >
           {{ dialog.okText || (dialog.kind === "conflict" ? t("sftp.overwrite") : t("dialog.ok")) }}
         </UiButton>
       </footer>
@@ -141,6 +150,12 @@ header strong {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.field-error {
+  margin: -6px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .apply {
   display: flex;

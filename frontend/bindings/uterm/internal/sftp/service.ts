@@ -57,6 +57,20 @@ export function CloseRemote(clientID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CreateLocal 在本地创建空文件；目标已存在时拒绝，避免覆盖。
+ */
+export function CreateLocal(target: string): $CancellablePromise<void> {
+    return $Call.ByID(413861734, target);
+}
+
+/**
+ * CreateRemote 在远端创建空文件；目标已存在时拒绝，避免覆盖。
+ */
+export function CreateRemote(clientID: string, target: string): $CancellablePromise<void> {
+    return $Call.ByID(3776257877, clientID, target);
+}
+
+/**
  * Download 下载远端文件到本地，并等待该任务结束。
  */
 export function Download(clientID: string, remotePath: string, localPath: string): $CancellablePromise<void> {
@@ -127,14 +141,14 @@ export function LocalHome(): $CancellablePromise<string> {
 }
 
 /**
- * MkdirLocal 创建本地目录。
+ * MkdirLocal 创建本地目录；同名文件或文件夹已存在时拒绝。
  */
 export function MkdirLocal(dir: string): $CancellablePromise<void> {
     return $Call.ByID(3240101197, dir);
 }
 
 /**
- * MkdirRemote 创建远端目录。
+ * MkdirRemote 创建远端目录；同名文件或文件夹已存在时拒绝。
  */
 export function MkdirRemote(clientID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(2685786388, clientID, dir);

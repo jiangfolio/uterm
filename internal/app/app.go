@@ -7,7 +7,9 @@ import (
 
 	"uterm/internal/agent"
 	"uterm/internal/crypto"
+	"uterm/internal/docker"
 	"uterm/internal/host"
+	"uterm/internal/monitor"
 	"uterm/internal/paths"
 	"uterm/internal/session"
 	"uterm/internal/settings"
@@ -33,6 +35,8 @@ type Runtime struct {
 	Windows  *window.Service
 	Agent    *agent.Service
 	Update   *update.Service
+	Monitor  *monitor.Service
+	Docker   *docker.Service
 	Manager  *session.Manager
 }
 
@@ -67,6 +71,8 @@ func Start(assets fs.FS) error {
 	snippetSvc := snippet.NewService(st)
 	agentSvc := agent.NewService(st, vault, manager)
 	updateSvc := update.NewService()
+	monitorSvc := monitor.NewService(st, manager, termSvc)
+	dockerSvc := docker.NewService(manager, termSvc)
 	winSvc := window.NewService(manager, func() bool {
 		values, err := settingsSvc.Get()
 		if err != nil {
@@ -103,6 +109,8 @@ func Start(assets fs.FS) error {
 			application.NewService(snippetSvc),
 			application.NewService(agentSvc),
 			application.NewService(updateSvc),
+			application.NewService(monitorSvc),
+			application.NewService(dockerSvc),
 			application.NewService(winSvc),
 		},
 		Assets: application.AssetOptions{
@@ -120,6 +128,7 @@ func Start(assets fs.FS) error {
 	snippetSvc.SetApp(wailsApp)
 	agentSvc.SetApp(wailsApp)
 	winSvc.SetApp(wailsApp)
+	monitorSvc.SetApp(wailsApp)
 	manager.SetApp(wailsApp)
 	manager.SetHostKeyOpen(winSvc.OpenHostKeyDialog)
 
@@ -127,6 +136,7 @@ func Start(assets fs.FS) error {
 	winSvc.OpenMain()
 
 	err = wailsApp.Run()
+	monitorSvc.Close()
 	_ = st.Close()
 	if err != nil {
 		return fmt.Errorf("应用退出异常: %w", err)

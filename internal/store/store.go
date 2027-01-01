@@ -139,10 +139,10 @@ func (s *Store) Close() error {
 
 // migrateSchema 仅在缺表时建表，避免 SQLite 重建已有表时触发非空约束失败。
 func migrateSchema(db *gorm.DB) error {
-	// 1. 缺表则按模型建表，已有表不重建，含脚本片段表
+	// 1. 缺表则按模型建表，已有表不重建，含脚本片段表和监控样本表
 	// 2. 旧 host 表补上系统标识列，供 SSH 探测结果落盘
 	// 3. 旧 snippet 表补上是否立刻执行列，已有片段默认立刻执行
-	models := []any{&HostGroup{}, &Host{}, &HostSecret{}, &KnownHost{}, &Setting{}, &Snippet{}}
+	models := []any{&HostGroup{}, &Host{}, &HostSecret{}, &KnownHost{}, &Setting{}, &Snippet{}, &MonitorSample{}, &MonitorCursor{}}
 	for _, model := range models {
 		if db.Migrator().HasTable(model) {
 			continue

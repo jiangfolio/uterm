@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { basicSetup, EditorView } from "codemirror";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -10,6 +10,7 @@ import { useI18n } from "vue-i18n";
 import UiButton from "@/components/UiButton.vue";
 import { sftpApi, windowApi } from "@/services/api";
 import { confirmDialog } from "@/services/dialog";
+import { useSettingsStore } from "@/stores/settings";
 import { useWindowStore } from "@/stores/window";
 
 const props = defineProps({
@@ -19,16 +20,71 @@ const props = defineProps({
 const emit = defineEmits(["ready"]);
 
 const win = useWindowStore();
+const settings = useSettingsStore();
 const { t } = useI18n();
 const hostEl = ref<HTMLElement | null>(null);
 const loading = ref(true);
 const saving = ref(false);
 const error = ref("");
 const dirty = ref(false);
+const themeComp = new Compartment();
+const lookComp = new Compartment();
 let view: EditorView | null = null;
 let original = "";
 let loadSeq = 0;
 let hostObserver: ResizeObserver | null = null;
+const defaultEditorFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const systemDark = ref(window.matchMedia("(prefers-color-scheme: dark)").matches);
+let systemThemeQuery: MediaQueryList | null = null;
+
+/** 系统深浅色变化时刷新 auto 主题。 */
+function onSystemThemeChange() {
+  systemDark.value = Boolean(systemThemeQuery?.matches);
+}
+
+/** 编辑器是否使用深色配色。auto 跟随系统配色。 */
+const editorDark = computed(() => {
+  const theme = String(settings.values.editor_theme || "dark");
+  if (theme === "light") {
+    return false;
+  }
+  if (theme === "auto") {
+    return systemDark.value;
+  }
+  return true;
+});
+
+/** 按设置生成主题扩展。 */
+function editorThemeExt() {
+  return editorDark.value ? oneDark : [];
+}
+
+/** 按设置生成字号、字体和换行。 */
+function editorLookExt() {
+  const size = settings.clampFontSize(Number(settings.values.editor_font_size) || 13);
+  const font = String(settings.values.editor_font || "").trim() || defaultEditorFont;
+  const look = [
+    EditorView.theme({
+      "&": { height: "100%", fontSize: `${size}px` },
+      ".cm-scroller": { overflow: "auto", fontFamily: font },
+    }),
+  ];
+  if (settings.values.editor_wrap) {
+    look.push(EditorView.lineWrapping);
+  }
+  return look;
+}
+
+/** 已打开的编辑器跟随最新样式，不重建文档。 */
+function applyEditorStyle() {
+  if (!view) {
+    return;
+  }
+  view.dispatch({
+    effects: [themeComp.reconfigure(editorThemeExt()), lookComp.reconfigure(editorLookExt())],
+  });
+  measureEditor();
+}
 
 /** 按文件名匹配 CodeMirror 语言包。 */
 async function languageExt(name: string) {
@@ -55,7 +111,7 @@ function measureEditor() {
 
 async function loadFile() {
   // 1. 按本地或远端读取文本，过期结果直接丢弃
-  // 2. 在已占满高度的宿主上创建暗黑主题编辑器并套用语法高亮
+  // 2. 在已占满高度的宿主上按当前样式创建设置并套用语法高亮
   // 3. 记录原文，便于判断是否有未保存修改
   const seq = ++loadSeq;
   loading.value = true;
@@ -89,12 +145,9 @@ async function loadFile() {
         doc: original,
         extensions: [
           basicSetup,
-          oneDark,
+          themeComp.of(editorThemeExt()),
+          lookComp.of(editorLookExt()),
           ...lang,
-          EditorView.theme({
-            "&": { height: "100%" },
-            ".cm-scroller": { overflow: "auto" },
-          }),
           keymap.of([
             {
               key: "Mod-s",
@@ -163,6 +216,7 @@ async function requestClose() {
 onMounted(async () => {
   // 1. 先把满高编辑区交给窗口，再开始读文件
   // 2. 宿主尺寸变化时重新测量，避免隐藏窗口显示后高度停在初始值
+  // 3. 监听系统深浅色，供编辑器 auto 主题跟随
   await nextTick();
   emit("ready");
   if (hostEl.value && typeof ResizeObserver !== "undefined") {
@@ -171,11 +225,28 @@ onMounted(async () => {
     });
     hostObserver.observe(hostEl.value);
   }
+  systemThemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  systemThemeQuery.addEventListener("change", onSystemThemeChange);
   void loadFile();
 });
 
+watch(
+  () => [
+    settings.values.editor_theme,
+    settings.values.editor_font_size,
+    settings.values.editor_font,
+    settings.values.editor_wrap,
+    systemDark.value,
+  ],
+  () => {
+    applyEditorStyle();
+  },
+);
+
 onBeforeUnmount(() => {
   loadSeq += 1;
+  systemThemeQuery?.removeEventListener("change", onSystemThemeChange);
+  systemThemeQuery = null;
   hostObserver?.disconnect();
   hostObserver = null;
   view?.destroy();
@@ -185,7 +256,7 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 在线编辑：编辑区从首帧就占满剩余高度，加载提示叠在上面 -->
-  <div class="editor">
+  <div class="editor" :class="{ light: !editorDark }">
     <div class="path">{{ file.path }}</div>
     <div class="stage">
       <div ref="hostEl" class="cm-host" />
@@ -239,7 +310,25 @@ onBeforeUnmount(() => {
 }
 .cm-host :deep(.cm-scroller) {
   overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.editor.light {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.editor.light .path {
+  border-bottom-color: var(--border);
+}
+.editor.light .hint.overlay {
+  background: var(--bg-elevated);
+}
+.editor.light .hint.error {
+  color: var(--danger);
+}
+.editor.light .toast {
+  color: var(--accent);
+}
+.editor.light .footer {
+  background: var(--bg);
 }
 .hint,
 .toast {

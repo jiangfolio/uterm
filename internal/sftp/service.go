@@ -403,18 +403,155 @@ func validateEditText(content string) error {
 	return nil
 }
 
-// MkdirLocal 创建本地目录。
+// MkdirLocal 创建本地目录；同名文件或文件夹已存在时拒绝。
 func (s *Service) MkdirLocal(dir string) error {
-	return os.MkdirAll(dir, 0o755)
+	// 1. 规范化路径并拒绝非法名称
+	// 2. 同名文件或文件夹直接失败
+	// 3. 只创建当前这一层目录
+	clean, err := cleanCreateLocalPath(dir)
+	if err != nil {
+		return err
+	}
+	if err := rejectExistingLocal(clean, "无法创建文件夹"); err != nil {
+		return err
+	}
+	if err := os.Mkdir(clean, 0o755); err != nil {
+		if os.IsExist(err) {
+			return fmt.Errorf("名称已存在")
+		}
+		return fmt.Errorf("无法创建文件夹")
+	}
+	return nil
 }
 
-// MkdirRemote 创建远端目录。
+// MkdirRemote 创建远端目录；同名文件或文件夹已存在时拒绝。
 func (s *Service) MkdirRemote(clientID, dir string) error {
+	// 1. 确认连接并规范化路径
+	// 2. 同名文件或文件夹直接失败
+	// 3. 只创建当前这一层目录
 	item, err := s.remote(clientID)
 	if err != nil {
 		return err
 	}
-	return item.client.MkdirAll(dir)
+	clean, err := cleanCreateRemotePath(dir)
+	if err != nil {
+		return err
+	}
+	if _, statErr := item.client.Lstat(clean); statErr == nil {
+		return fmt.Errorf("名称已存在")
+	}
+	if err := item.client.Mkdir(clean); err != nil {
+		if _, again := item.client.Lstat(clean); again == nil {
+			return fmt.Errorf("名称已存在")
+		}
+		return fmt.Errorf("无法创建文件夹")
+	}
+	return nil
+}
+
+// CreateLocal 在本地创建空文件；目标已存在时拒绝，避免覆盖。
+func (s *Service) CreateLocal(target string) error {
+	// 1. 规范化路径并拒绝 .. 与非法文件名
+	// 2. 目标已存在则直接失败
+	// 3. 用独占方式创建空文件
+	clean, err := cleanCreateLocalPath(target)
+	if err != nil {
+		return err
+	}
+	if err := rejectExistingLocal(clean, "无法创建文件"); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(clean, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		if os.IsExist(err) {
+			return fmt.Errorf("名称已存在")
+		}
+		return fmt.Errorf("无法创建文件")
+	}
+	return file.Close()
+}
+
+// CreateRemote 在远端创建空文件；目标已存在时拒绝，避免覆盖。
+func (s *Service) CreateRemote(clientID, target string) error {
+	// 1. 确认连接并规范化路径
+	// 2. 目标已存在则直接失败
+	// 3. 用独占方式创建空文件
+	item, err := s.remote(clientID)
+	if err != nil {
+		return err
+	}
+	clean, err := cleanCreateRemotePath(target)
+	if err != nil {
+		return err
+	}
+	if _, statErr := item.client.Lstat(clean); statErr == nil {
+		return fmt.Errorf("名称已存在")
+	}
+	file, err := item.client.OpenFile(clean, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
+	if err != nil {
+		if _, again := item.client.Lstat(clean); again == nil {
+			return fmt.Errorf("名称已存在")
+		}
+		return fmt.Errorf("无法创建文件")
+	}
+	return file.Close()
+}
+
+// cleanCreateLocalPath 校验并规范化本地新建路径，禁止跳出当前名字。
+func cleanCreateLocalPath(target string) (string, error) {
+	raw := strings.TrimSpace(target)
+	if raw == "" || hasDotDotSegment(raw) {
+		return "", fmt.Errorf("文件名无效")
+	}
+	abs, err := filepath.Abs(raw)
+	if err != nil || abs == "" {
+		return "", fmt.Errorf("本地路径无效")
+	}
+	if err := validCreateName(filepath.Base(abs)); err != nil {
+		return "", err
+	}
+	return abs, nil
+}
+
+// cleanCreateRemotePath 校验并规范化远端新建路径，禁止跳出当前名字。
+func cleanCreateRemotePath(target string) (string, error) {
+	raw := strings.TrimSpace(target)
+	if raw == "" || hasDotDotSegment(raw) {
+		return "", fmt.Errorf("文件名无效")
+	}
+	clean := cleanRemotePath(raw)
+	if err := validCreateName(path.Base(clean)); err != nil {
+		return "", err
+	}
+	return clean, nil
+}
+
+func hasDotDotSegment(target string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(target), "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func validCreateName(name string) error {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("文件名无效")
+	}
+	return nil
+}
+
+// rejectExistingLocal 本地已有同名文件或文件夹时拒绝新建。
+func rejectExistingLocal(target, failMsg string) error {
+	_, err := os.Lstat(target)
+	if err == nil {
+		return fmt.Errorf("名称已存在")
+	}
+	if !os.IsNotExist(err) {
+		return fmt.Errorf("%s", failMsg)
+	}
+	return nil
 }
 
 // RenameLocal 重命名本地文件。

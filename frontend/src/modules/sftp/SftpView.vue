@@ -458,6 +458,33 @@ function joinPath(base: string, name: string, remote: boolean) {
   return `${base.replace(/[\\/]$/, "")}/${name}`;
 }
 
+/** 新建文件名必须是单层名字，避免拼进上级路径。 */
+function plainEntryName(name: string) {
+  const text = String(name || "").trim();
+  return Boolean(text) && text !== "." && text !== ".." && !/[\\/]/.test(text);
+}
+
+/** 当前目录已有同名文件或文件夹时，禁止再新建。 */
+function nameTaken(name: string, remote: boolean) {
+  const files = remote ? remoteFiles.value : localFiles.value;
+  return files.some((item) => item.name === name);
+}
+
+/** 新建或重命名时的输入校验：非法名和重名都拦在确认前。 */
+function entryNameError(value: any, remote: boolean, currentName = "") {
+  const name = String(value || "").trim();
+  if (!name) {
+    return "";
+  }
+  if (!plainEntryName(name)) {
+    return t("sftp.fileNameInvalid");
+  }
+  if (name !== currentName && nameTaken(name, remote)) {
+    return t("sftp.fileExists");
+  }
+  return "";
+}
+
 async function openEntry(entry: FileEntry, remote: boolean) {
   if (entry.is_dir) {
     if (remote) {
@@ -511,6 +538,17 @@ async function toggleRemoteHidden() {
 
 function selectedPaths(remote: boolean) {
   return remote ? selectedRemote.value : selectedLocal.value;
+}
+
+/** 清空当前栏选中，并丢掉连选锚点。 */
+function clearSelection(remote: boolean) {
+  if (remote) {
+    selectedRemote.value = [];
+    remoteAnchor.value = "";
+  } else {
+    selectedLocal.value = [];
+    localAnchor.value = "";
+  }
 }
 
 function isSelected(path: string, remote: boolean) {
@@ -646,6 +684,22 @@ function onEntryClick(event: MouseEvent, entry: FileEntry, remote: boolean) {
   selectEntry(event, entry, remote);
 }
 
+/** 单击列表空白处取消当前栏选中。 */
+function onListClick(event: MouseEvent, remote: boolean) {
+  // 1. 刚拖过框选时丢掉这次单击，避免把框选结果清掉
+  // 2. 点在文件行或列宽拖柄上时交给对应处理，不清空
+  // 3. 其余空白处取消当前栏选中
+  if (marqueeDragged) {
+    marqueeDragged = false;
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.("tbody tr") || target?.closest?.(".col-resizer")) {
+    return;
+  }
+  clearSelection(remote);
+}
+
 /** 双击进入目录或打开文件；刚拖过框选时不触发。 */
 function onEntryDblClick(entry: FileEntry, remote: boolean) {
   if (marqueeDragged) {
@@ -661,6 +715,40 @@ function transferTargets(entry: FileEntry, remote: boolean) {
     return selected;
   }
   return [entry.path];
+}
+
+/** 删除当前选中项；多选时一次确认后按路径从深到浅删，避免先删父目录导致子项报错。 */
+async function deleteEntries(entry: FileEntry, remote: boolean) {
+  // 1. 取出右键目标所在栏的选中路径
+  // 2. 单项沿用原确认文案，多项提示数量
+  // 3. 确认后逐个删除，最后刷新列表并清空该栏选中
+  const paths = [...transferTargets(entry, remote)].sort((a, b) => b.length - a.length);
+  if (!paths.length) {
+    return;
+  }
+  const message = paths.length > 1
+    ? t("sftp.deleteConfirmMultiple", { count: String(paths.length) })
+    : t("sftp.deleteConfirm", { name: entry.name });
+  if (!(await confirmDialog(t("sftp.delete"), message, true))) {
+    return;
+  }
+  try {
+    for (const target of paths) {
+      if (remote) {
+        await sftpApi.RemoveRemote(clientId.value, target);
+      } else {
+        await sftpApi.RemoveLocal(target);
+      }
+    }
+  } finally {
+    if (remote) {
+      selectedRemote.value = [];
+      await loadRemote();
+    } else {
+      selectedLocal.value = [];
+      await loadLocal();
+    }
+  }
 }
 
 function openMenu(event: MouseEvent, entry: FileEntry | null, remote: boolean) {
@@ -723,6 +811,7 @@ const menuItems = () => {
   if (!menu.value?.entry) {
     return [
       { id: "refresh", label: t("sftp.refresh") },
+      { id: "createFile", label: t("sftp.createFile") },
       { id: "mkdir", label: t("sftp.mkdir") },
     ];
   }
@@ -733,6 +822,7 @@ const menuItems = () => {
     { id: "permissions", label: t("sftp.permissions") },
     { id: "delete", label: t("sftp.delete"), danger: true },
     { id: "refresh", label: t("sftp.refresh") },
+    { id: "createFile", label: t("sftp.createFile") },
     { id: "mkdir", label: t("sftp.mkdir") },
     ...(menu.value.remote ? [{ id: "download", label: t("sftp.download") }] : [{ id: "upload", label: t("sftp.upload") }]),
   ];
@@ -740,7 +830,7 @@ const menuItems = () => {
 
 async function onMenu(action: string) {
   // 1. 取出当前右键目标后关闭菜单
-  // 2. 空白处只处理刷新和新建文件夹
+  // 2. 空白处处理刷新、新建文件和新建文件夹
   // 3. 文件行再处理复制、重命名、删除和传输
   const current = menu.value;
   menu.value = null;
@@ -751,9 +841,23 @@ async function onMenu(action: string) {
   try {
     if (action === "refresh") {
       remote ? await loadRemote() : await loadLocal();
+    } else if (action === "createFile") {
+      const raw = await promptDialog(t("sftp.fileName"), "", (value: any) => entryNameError(value, remote));
+      if (raw == null) return;
+      const name = String(raw).trim();
+      if (!plainEntryName(name) || nameTaken(name, remote)) {
+        return;
+      }
+      const target = joinPath(remote ? remotePath.value : localPath.value, name, remote);
+      remote ? await sftpApi.CreateRemote(clientId.value, target) : await sftpApi.CreateLocal(target);
+      remote ? await loadRemote() : await loadLocal();
     } else if (action === "mkdir") {
-      const name = await promptDialog(t("sftp.folderName"), t("sftp.mkdir"));
-      if (!name) return;
+      const raw = await promptDialog(t("sftp.folderName"), t("sftp.mkdir"), (value: any) => entryNameError(value, remote));
+      if (raw == null) return;
+      const name = String(raw).trim();
+      if (!plainEntryName(name) || nameTaken(name, remote)) {
+        return;
+      }
       const target = joinPath(remote ? remotePath.value : localPath.value, name, remote);
       remote ? await sftpApi.MkdirRemote(clientId.value, target) : await sftpApi.MkdirLocal(target);
       remote ? await loadRemote() : await loadLocal();
@@ -762,15 +866,13 @@ async function onMenu(action: string) {
     } else if (action === "edit") {
       await editEntry(entry, remote);
     } else if (action === "rename") {
-      const name = await promptDialog(t("sftp.newName"), entry.name);
+      const name = await promptDialog(t("sftp.newName"), entry.name, (value: any) => entryNameError(value, remote, entry.name));
       if (!name) return;
-      const target = joinPath(remote ? remotePath.value : localPath.value, name, remote);
+      const target = joinPath(remote ? remotePath.value : localPath.value, String(name).trim(), remote);
       remote ? await sftpApi.RenameRemote(clientId.value, entry.path, target) : await sftpApi.RenameLocal(entry.path, target);
       remote ? await loadRemote() : await loadLocal();
     } else if (action === "delete") {
-      if (!(await confirmDialog(t("sftp.delete"), t("sftp.deleteConfirm", { name: entry.name }), true))) return;
-      remote ? await sftpApi.RemoveRemote(clientId.value, entry.path) : await sftpApi.RemoveLocal(entry.path);
-      remote ? await loadRemote() : await loadLocal();
+      await deleteEntries(entry, remote);
     } else if (action === "copy") {
       await navigator.clipboard.writeText(entry.path);
       win.showToast(t("sftp.copied"));
@@ -1035,6 +1137,7 @@ onUnmounted(() => {
           :class="{ dim: localLoading && localFiles.length, selecting }"
           data-file-drop-target="sftp-local"
           @pointerdown="startMarquee($event, false)"
+          @click="onListClick($event, false)"
           @contextmenu.prevent="openMenu($event, null, false)"
         >
           <div v-if="marquee && !marquee.remote" class="marquee" :style="{ left: `${marquee.left}px`, top: `${marquee.top}px`, width: `${marquee.width}px`, height: `${marquee.height}px` }" />
@@ -1154,6 +1257,7 @@ onUnmounted(() => {
             :class="{ dim: (remoteLoading || remoteConnecting) && remoteFiles.length, selecting }"
             data-file-drop-target="sftp-remote"
             @pointerdown="startMarquee($event, true)"
+            @click="onListClick($event, true)"
             @contextmenu.prevent="openMenu($event, null, true)"
           >
             <div v-if="marquee && marquee.remote" class="marquee" :style="{ left: `${marquee.left}px`, top: `${marquee.top}px`, width: `${marquee.width}px`, height: `${marquee.height}px` }" />

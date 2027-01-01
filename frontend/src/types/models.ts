@@ -47,6 +47,10 @@ export type SettingsValues = {
   language: string;
   terminal_font_size: number;
   terminal_font: string;
+  editor_font_size: number;
+  editor_font: string;
+  editor_theme: string;
+  editor_wrap: boolean;
   sftp_show_hidden: boolean;
   confirm_close: boolean;
 };
