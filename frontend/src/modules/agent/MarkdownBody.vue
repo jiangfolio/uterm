@@ -114,6 +114,8 @@ onMounted(() => {
 <style scoped lang="scss">
 .md-body {
   min-width: 0;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .md-body :deep(.md-mermaid) {
   margin: 8px 0 10px;

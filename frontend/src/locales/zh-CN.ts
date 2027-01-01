@@ -273,6 +273,7 @@ export default {
     selectModel: "选择模型",
     historyEmpty: "还没有对话历史",
     deleteChat: "删除对话",
+    deleteChatConfirm: "确定删除对话「{name}」？",
     welcome: "描述要在当前终端做的事。执行命令前会请你确认。",
     askTerminal: "就这个终端提问",
     askHint: "助手能看到屏幕上的内容，在代理模式下它还可以替你执行命令。",

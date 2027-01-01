@@ -273,6 +273,7 @@ export default {
     selectModel: "Select model",
     historyEmpty: "No conversation history yet",
     deleteChat: "Delete chat",
+    deleteChatConfirm: "Delete chat \"{name}\"?",
     welcome: "Describe what you want to do in the current terminal. Commands run only after you confirm.",
     askTerminal: "Ask about this terminal",
     askHint: "The assistant can see what is on screen. In agent mode it can also run commands for you.",

@@ -3,13 +3,14 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { Events } from "@wailsio/runtime";
 import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Eye, Infinity, ListTodo, Plus, Search, Settings, Square, Terminal, Trash2, X } from "@lucide/vue";
 import { useI18n } from "vue-i18n";
+import ContextMenu from "@/components/ContextMenu.vue";
 import UiButton from "@/components/UiButton.vue";
 import UiIcon from "@/components/UiIcon.vue";
 import MarkdownBody from "@/modules/agent/MarkdownBody.vue";
 import OsLogo from "@/components/OsLogo.vue";
 import { agentApi } from "@/services/api";
 import { writeClipboard } from "@/services/clipboard";
-import { openSettingsWindow } from "@/services/dialog";
+import { confirmDialog, openSettingsWindow } from "@/services/dialog";
 import { useAgentStore } from "@/stores/agent";
 import { getPref, setPref } from "@/services/prefs";
 import { useHostsStore } from "@/stores/hosts";
@@ -23,6 +24,8 @@ const hosts = useHostsStore();
 const agent = useAgentStore();
 const draft = ref("");
 const listEl = ref<HTMLElement | null>(null);
+const confirmEl = ref<HTMLElement | null>(null);
+const selectMenu = ref<any>(null);
 const configured = ref(false);
 const modelOptions = ref<any[]>([]);
 const currentModelId = ref("");
@@ -722,6 +725,21 @@ function openHistoryChat(id: string) {
   void scrollBottom(true);
 }
 
+/** 删除历史对话前先确认，避免误点垃圾桶直接清掉记录。 */
+async function deleteHistoryChat(item: any) {
+  // 1. 没有对话 ID 或正在生成时不处理
+  // 2. 弹出确认框，取消则保留原记录
+  // 3. 确认后再从历史里移除
+  if (!item?.id || busy.value) {
+    return;
+  }
+  const name = String(item.title || t("agent.newChat"));
+  if (!(await confirmDialog(t("agent.deleteChat"), t("agent.deleteChatConfirm", { name }), true))) {
+    return;
+  }
+  agent.removeChat(item.id, t("agent.welcome"));
+}
+
 function formatTime(value: number) {
   const date = new Date(Number(value) || Date.now());
   return date.toLocaleString();
@@ -735,6 +753,97 @@ async function copyText(text: string) {
   }
   try {
     await writeClipboard(value);
+    win.showToast(t("agent.copied"));
+  } catch (err: any) {
+    win.showToast(err?.message || t("agent.copyFailed"));
+  }
+}
+
+/** 判断节点是否落在可复制的对话区域内。 */
+function nodeInChat(node: Node | null) {
+  if (!node) {
+    return false;
+  }
+  return Boolean(listEl.value?.contains(node) || confirmEl.value?.contains(node));
+}
+
+/** 读取对话区当前划选文本；选区不在对话里则返回空。 */
+function selectedChatText() {
+  // 1. 没有选区或选区已折叠时直接返回
+  // 2. 锚点和焦点都要落在对话列表或确认框内，避免误拷终端选区
+  // 3. 保留原文换行，只去掉首尾空白
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+    return "";
+  }
+  if (!nodeInChat(sel.anchorNode) || !nodeInChat(sel.focusNode)) {
+    return "";
+  }
+  return String(sel.toString() || "").replace(/^\s+|\s+$/g, "");
+}
+
+/** 把划选文本写入系统剪贴板；快捷键复制不弹成功提示。 */
+async function copySelectedChat(notify: boolean) {
+  const text = selectedChatText() || String(selectMenu.value?.text || "");
+  if (!text) {
+    return;
+  }
+  try {
+    await writeClipboard(text);
+    if (notify) {
+      win.showToast(t("agent.copied"));
+    }
+  } catch (err: any) {
+    win.showToast(err?.message || t("agent.copyFailed"));
+  }
+}
+
+/** 拦截系统复制，改走 Wails 剪贴板，避开 WebKitGTK 限制。 */
+function onChatCopy(event: ClipboardEvent) {
+  const text = selectedChatText();
+  if (!text) {
+    return;
+  }
+  event.preventDefault();
+  event.clipboardData?.setData("text/plain", text);
+  void copySelectedChat(false);
+}
+
+/** 对话区有划选时，Ctrl/Cmd+C 复制选中文字。 */
+function onChatCopyKey(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "c") {
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.("textarea, input, [contenteditable='true']")) {
+    return;
+  }
+  if (!selectedChatText()) {
+    return;
+  }
+  event.preventDefault();
+  void copySelectedChat(false);
+}
+
+/** 划选后右键弹出复制菜单。 */
+function onChatMenu(event: MouseEvent) {
+  const text = selectedChatText();
+  if (!text) {
+    return;
+  }
+  event.preventDefault();
+  selectMenu.value = { x: event.clientX, y: event.clientY, text };
+}
+
+/** 执行划选复制菜单项。 */
+async function onSelectMenu(action: string) {
+  const text = String(selectMenu.value?.text || "");
+  selectMenu.value = null;
+  if (action !== "copy" || !text) {
+    return;
+  }
+  try {
+    await writeClipboard(text);
     win.showToast(t("agent.copied"));
   } catch (err: any) {
     win.showToast(err?.message || t("agent.copyFailed"));
@@ -817,6 +926,7 @@ function closeMenus(event?: Event) {
   modeOpen.value = false;
   modelOpen.value = false;
   agentOpen.value = false;
+  selectMenu.value = null;
 }
 
 watch(
@@ -840,6 +950,7 @@ onMounted(() => {
   void hosts.load();
   void loadConfig();
   window.addEventListener("pointerdown", closeMenus);
+  window.addEventListener("keydown", onChatCopyKey);
   offEvent = Events.On("agent:event", (ev: any) => {
     void enqueueEvent(ev);
   });
@@ -854,6 +965,7 @@ onUnmounted(() => {
   offConfig?.();
   window.removeEventListener("focus", onWindowFocus);
   window.removeEventListener("pointerdown", closeMenus);
+  window.removeEventListener("keydown", onChatCopyKey);
 });
 </script>
 
@@ -885,12 +997,20 @@ onUnmounted(() => {
           <strong>{{ item.title || t("agent.newChat") }}</strong>
           <span>{{ formatTime(item.updated_at) }}</span>
         </button>
-        <button type="button" class="icon-btn" :title="t('agent.deleteChat')" :disabled="busy" @click="agent.removeChat(item.id, t('agent.welcome'))">
+        <button type="button" class="icon-btn" :title="t('agent.deleteChat')" :disabled="busy" @click="deleteHistoryChat(item)">
           <UiIcon :icon="Trash2" :size="14" />
         </button>
       </article>
     </div>
-    <div v-else ref="listEl" class="list" @scroll="onListScroll" @wheel.passive="onListWheel">
+    <div
+      v-else
+      ref="listEl"
+      class="list"
+      @scroll="onListScroll"
+      @wheel.passive="onListWheel"
+      @copy="onChatCopy"
+      @contextmenu="onChatMenu"
+    >
       <div v-if="!hasUserMessage" class="welcome">
         <div class="welcome-icon">
           <UiIcon :icon="Bot" :size="28" />
@@ -983,7 +1103,7 @@ onUnmounted(() => {
         <span>{{ loadingHint }}</span>
       </p>
     </div>
-    <div v-if="pendingConfirm" class="confirm">
+    <div v-if="pendingConfirm" ref="confirmEl" class="confirm" @copy="onChatCopy" @contextmenu="onChatMenu">
       <strong>{{ t("agent.confirmTitle") }}</strong>
       <p>{{ t("agent.confirmCommand") }}</p>
       <pre>{{ pendingConfirm.command }}</pre>
@@ -1122,13 +1242,21 @@ onUnmounted(() => {
           </div>
         </div>
         <UiButton v-if="busy" icon :title="t('agent.stop')" @click="stop">
-          <UiIcon :icon="Square" :size="15" />
+          <UiIcon :icon="Square" :size="13" />
         </UiButton>
         <UiButton v-else variant="primary" icon :title="t('agent.send')" :disabled="!canSend" @click="send()">
-          <UiIcon :icon="ArrowUp" :size="15" />
+          <UiIcon :icon="ArrowUp" :size="13" />
         </UiButton>
       </div>
     </div>
+    <ContextMenu
+      v-if="selectMenu"
+      :x="selectMenu.x"
+      :y="selectMenu.y"
+      :items="[{ id: 'copy', label: t('agent.copy') }]"
+      @select="onSelectMenu"
+      @close="selectMenu = null"
+    />
   </div>
 </template>
 
@@ -1161,6 +1289,9 @@ onUnmounted(() => {
 .chat-title {
   min-width: 0;
   max-width: calc(100% - 72px);
+}
+.chat-title {
+  font-size: 12px;
 }
 .chat-title span {
   overflow: hidden;
@@ -1448,6 +1579,20 @@ onUnmounted(() => {
   scrollbar-gutter: stable;
   box-sizing: border-box;
 }
+.list,
+.confirm {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.list button,
+.list .copy-btn,
+.list .fold,
+.confirm button {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
 .history article {
   display: flex;
   align-items: center;
@@ -1468,7 +1613,7 @@ onUnmounted(() => {
   border: 0;
   background: transparent;
   text-align: left;
-  padding: 8px 10px;
+  padding: 7px 10px;
 }
 .history-main strong,
 .history-main span {
@@ -1476,11 +1621,15 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.history-main strong {
+  font-size: 12px;
+  font-weight: 600;
+}
 .history-main span,
 .empty,
 .loading {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 .empty {
   margin: auto;
@@ -1740,6 +1889,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.composer :deep(.ui-btn.icon) {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 7px;
 }
 textarea {
   width: 100%;
