@@ -1,93 +1,34 @@
-<div align="center">
-
-<img src="build/appicon.png" alt="UTerm" width="128" />
-
 # UTerm
 
-**Desktop SSH terminal and file manager**
+**Native cross-platform SSH terminal and file manager**, built with Go and [Viva](https://vivaui.dev).
 
 English | [简体中文](./README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/jiangfolio/uterm?display_name=tag&sort=semver)](https://github.com/jiangfolio/uterm/releases)
-[![License](https://img.shields.io/github/license/jiangfolio/uterm)](./LICENSE)
-[![Go](https://img.shields.io/github/go-mod/go-version/jiangfolio/uterm)](./go.mod)
-[![Wails](https://img.shields.io/badge/Wails-v3.2.0-DF0000?logo=wails&logoColor=white)](https://wails.io)
-[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-informational)](#download)
-
-</div>
-
----
-
 ## Features
 
-- Hosts: group and search saved hosts, or import them from the local SSH config. Authentication supports passwords, private keys, and SSH Agent. The first connection verifies the host fingerprint.
-- Terminal: SSH and local shells support multiple tabs and can be detached into a new window. Font family and size are adjustable.
-- Files: dual-pane SFTP with upload, download, and text editing. Hidden files can be shown or hidden independently.
-- Snippets: save frequently used commands, then run them or insert them into the terminal.
-- Agent: a right-side panel can continue troubleshooting from the current terminal. Commands require confirmation before they run. Multiple models, context windows, and thinking levels can be configured.
-
-## Screenshots
-
-| Hosts | Files |
-| --- | --- |
-| ![Hosts](docs/screenshots/hosts.png) | ![Files](docs/screenshots/sftp.png) |
-
-| Snippets | Terminal |
-| --- | --- |
-| ![Snippets](docs/screenshots/snippets.png) | ![Terminal](docs/screenshots/terminal.png) |
-
-| Terminal with SFTP | Terminal snippets |
-| --- | --- |
-| ![Terminal with SFTP split](docs/screenshots/terminal-sftp.png) | ![Terminal snippets](docs/screenshots/terminal-snippets.png) |
-
-| Agent | Appearance |
-| --- | --- |
-| ![Agent panel](docs/screenshots/terminal-agent.png) | ![Appearance settings](docs/screenshots/settings-appearance.png) |
-
-| Agent settings | |
-| --- | --- |
-| ![Agent settings](docs/screenshots/settings-agent.png) | |
+- Hosts: group/search, import from SSH config; password, key and SSH Agent auth with fingerprint verification.
+- Terminal: SSH and local shells, multiple tabs, detachable windows, adjustable font.
+- Files: dual-pane SFTP upload, download and text editing; hidden files toggle.
+- Snippets: save commands, run them or insert into the terminal.
+- Agent: right-side panel with terminal context, command confirmation, multiple models and thinking levels.
 
 ## Download
 
-Prebuilt installers are published on [GitHub Releases](https://github.com/jiangfolio/uterm/releases):
-
-- Linux: `.deb` and `.rpm` for amd64 and arm64
-- Windows: installer for amd64 and arm64
-- macOS: universal disk image
-
-## Sponsor
-
-If UTerm saved you time, you can buy me a coffee.
-
-<p align="center">
-  <img src="docs/sponsor-wechat.png" alt="Sponsor via WeChat" width="240" />
-</p>
+Prebuilt installers are on [GitHub Releases](https://github.com/jiangfolio/uterm/releases).
 
 ## Getting started
 
-Install Go, Node.js, and pnpm, then:
+Requires Go 1.26+.
 
 ```bash
-cd frontend
-pnpm install
-cd ..
-
-source ./scripts/linux-env.sh   # Linux only; skip on macOS / Windows
-wails3 dev
+go tool viva dev .     # hot reload
+go tool viva build     # release program in build/
+go tool viva package   # installers (see: go tool viva help package)
+go test ./...
 ```
 
-Package a build:
-
-```bash
-source ./scripts/linux-env.sh
-wails3 build
-```
-
-The binary is written to `bin/uterm`.
-
-Linux requires GTK 4 and WebKitGTK 6. If the development packages are missing, `scripts/linux-env.sh` can fill in the local environment. Install the Wails CLI with `go install github.com/wailsapp/wails/v3/cmd/wails3@latest`.
+Linux needs Pango, Cairo, and GTK 3 (Wayland) or XCB (X11). macOS needs Xcode command-line tools.
 
 ## License
 
-This project is licensed under the [Apache License 2.0](./LICENSE).
+Apache License 2.0.

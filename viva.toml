@@ -1,0 +1,15 @@
+[app]
+name = "Viva"
+id = "cn.jiangbyte.viva"
+version = "0.1.0"
+executable = "viva"
+package = "."
+
+[linux]
+comment = "Viva 跨平台桌面应用"
+keywords = ["viva", "desktop"]
+
+[linux.locales.zh_CN]
+name = "Viva"
+comment = "Viva 跨平台桌面应用"
+keywords = ["viva", "桌面"]
